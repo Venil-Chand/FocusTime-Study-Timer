@@ -73,3 +73,7 @@ Call `cycle.display()` again while a session is running to see the time go down.
 ## Not built yet
 
 - A window to show the timer and its buttons.
+
+## License
+
+[MIT](LICENSE) © 2026 Venil Chand. You may use, change and share FocusTime, as long as the copyright and license notice stay with it.

@@ -26,7 +26,9 @@ class StudyHistory:
 
     def load(self):
         sessions = []
-        for path in sorted(self.folder.glob("*.json")):
+        paths = sorted(self.folder.glob("*.json"),
+                       key=lambda path: path.stat().st_mtime_ns, reverse=True)
+        for path in paths:
             data = json.loads(path.read_text(encoding="utf-8"))
             sessions.append(StudySession(data["subject"], data["minutes"],
                                          date.fromisoformat(data["completed_on"])))
@@ -34,15 +36,20 @@ class StudyHistory:
 
     def save(self, session_id, session):
         """Write one record atomically so an interrupted write leaves no partial JSON."""
-        self.folder.mkdir(parents=True, exist_ok=True)
         record = asdict(session)
         record["completed_on"] = session.completed_on.isoformat()
-        stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.folder,
-                                    suffix=".tmp", delete=False)
-        temporary = Path(stream.name)
-        try:
-            with stream:
-                json.dump(record, stream, ensure_ascii=False)
-            temporary.replace(self.folder / f"{session_id}.json")
-        finally:
-            temporary.unlink(missing_ok=True)
+        write_json(self.folder / f"{session_id}.json", record)
+
+
+def write_json(path, data):
+    """Replace a JSON file only after its new contents have been written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                suffix=".tmp", delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            json.dump(data, stream, ensure_ascii=False)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)

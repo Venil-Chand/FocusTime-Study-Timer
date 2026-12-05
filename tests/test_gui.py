@@ -1,6 +1,7 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
 from datetime import date
+from pathlib import Path
 from tempfile import TemporaryDirectory
 import tkinter as tk
 import unittest
@@ -10,6 +11,7 @@ import customtkinter as ctk
 from history import StudyHistory, StudySession
 from main import FocusTimeApp
 from pomodoro import PomodoroCycle
+from preferences import Preferences
 from tests.test_pomodoro import FakeClock
 
 
@@ -26,7 +28,8 @@ class TestFocusTimeApp(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.history = StudyHistory(folder.name)
-        self.app = FocusTimeApp(self.root, cycle, self.history)
+        self.settings_file = Path(folder.name) / "preferences.json"
+        self.app = FocusTimeApp(self.root, cycle, self.history, self.settings_file)
         self.addCleanup(self.app.close)
 
     def wait_for_refresh(self):
@@ -131,7 +134,7 @@ class TestFocusTimeApp(unittest.TestCase):
         view = self.app.analytics
         self.assertEqual(view.daily.bars[-1][1], 1)
         self.history.save("another", StudySession("Python", 15, date.today()))
-        view.reload()
+        self.app.reload_history()
         self.assertEqual(view.daily.bars[-1][1], 16)
         view.filter.current(2)
         view.filter.event_generate("<<ComboboxSelected>>")
@@ -139,3 +142,27 @@ class TestFocusTimeApp(unittest.TestCase):
         self.assertEqual(view.daily.bars[-1][1], 15)
         self.assertEqual(view.monthly.bars[-1][1], 15)
         self.assertEqual(len(view.comparison.get_children()), 2)
+
+    def test_dashboard_history_and_goal_use_the_saved_sessions(self):
+        self.history.save("today", StudySession("Maths", 30, date.today()))
+        self.history.save("old", StudySession("Python", 15, date(2025, 1, 1)))
+        self.app.reload_history()
+        self.assertEqual(self.app.daily_goal_card.time.cget("text"), "30 min")
+        self.assertEqual(self.app.daily_goal_card.sessions.cget("text"), "1 session completed today")
+        self.assertEqual(self.app.history_view.total.cget("text"), "45 min")
+        self.assertEqual(self.app.history_view.rows[0].cget("text"), "Maths")
+        self.app.goal_entry.delete(0, "end")
+        self.app.goal_entry.insert(0, "60")
+        self.app.goal_button.invoke()
+        self.assertAlmostEqual(self.app.daily_goal_card.progress.get(), 0.5)
+        self.app.set_theme("Light")
+        preferences, error = Preferences.load(self.settings_file)
+        self.assertFalse(error)
+        self.assertEqual((preferences.theme, preferences.daily_goal), ("Light", 60))
+
+    def test_invalid_daily_goal_keeps_the_previous_goal(self):
+        self.app.goal_entry.delete(0, "end")
+        self.app.goal_entry.insert(0, "-5")
+        self.app.goal_button.invoke()
+        self.assertEqual(self.app.preferences.daily_goal, 90)
+        self.assertIn("positive", self.app.goal_status.cget("text"))

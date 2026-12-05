@@ -1,5 +1,6 @@
 ﻿"""Connect the FocusTime desktop views to the study and break countdown."""
 
+from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 import tkinter as tk
@@ -9,25 +10,35 @@ from uuid import uuid4
 import customtkinter as ctk
 
 from analytics import AnalyticsView
-from history import StudyHistory, StudySession
-from pomodoro import PomodoroCycle
+from history import StudyHistory, StudySession, write_json
+from pomodoro import PomodoroCycle, parse_minutes
+from preferences import Preferences
+from study_views import DailyGoalCard, HistoryView
 from timer import format_mmss
 import ui
 
 
 class FocusTimeApp:
-    def __init__(self, root, cycle=None, history=None):
+    def __init__(self, root, cycle=None, history=None, settings_file=None):
         self.root = root
-        self.cycle = PomodoroCycle() if cycle is None else cycle
+        self.settings_file = settings_file
+        self.preferences, self.settings_feedback = Preferences.load(settings_file)
+        self.cycle = cycle if cycle is not None else PomodoroCycle(
+            study_minutes=self.preferences.study,
+            short_break_minutes=self.preferences.short_break,
+            long_break_minutes=self.preferences.long_break,
+        )
         self.history = history
         self.feedback = ""
-        self.settings_feedback = ""
         self.last_phase = self.cycle.phase
         self.pending_sessions = {}
+        self.sessions = []
+        self.history_error = False
+        self.loaded_on = None
         if history is not None:
             self.cycle.on_study_completed = self.record_session
 
-        ctk.set_appearance_mode("Dark")
+        ctk.set_appearance_mode(self.preferences.theme)
         root.title("FocusTime")
         root.configure(fg_color=ui.BACKGROUND)
         root.minsize(790, 460)
@@ -38,12 +49,12 @@ class FocusTimeApp:
         self.subject = tk.StringVar(root, value=self.cycle.subject)
         self.build_navigation()
         self.build_dashboard()
-        self.analytics = None
-        if history is not None:
-            page = self.add_page("Analytics")
-            self.analytics = AnalyticsView(page, history)
-            self.analytics.pack(fill="both", expand=True)
+        page = self.add_page("Analytics")
+        self.analytics = AnalyticsView(page, self.reload_history)
+        self.analytics.pack(fill="both", expand=True)
+        self.history_view = HistoryView(self.scroll_page("History"), self.reload_history)
         self.build_settings()
+        self.reload_history()
         self.show_page("Dashboard")
         self.tick()
 
@@ -107,6 +118,8 @@ class FocusTimeApp:
         timer_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12), pady=(0, 6))
         right = ctk.CTkFrame(content, fg_color="transparent")
         right.grid(row=0, column=1, sticky="nsew", pady=(0, 6))
+        self.daily_goal_card = DailyGoalCard(right)
+        self.daily_goal_card.pack(fill="x", pady=(0, 12))
 
         ui.label(timer_card, "Focus timer", 17, True).pack(anchor="w", padx=18, pady=(13, 0))
         face = ctk.CTkFrame(timer_card, height=255, fg_color="transparent")
@@ -193,11 +206,50 @@ class FocusTimeApp:
         appearance.pack(fill="x", pady=(0, 6))
         ui.label(appearance, "Appearance", 17, True).pack(anchor="w", padx=19, pady=(14, 4))
         self.theme_menu = ui.dropdown(appearance, ["Dark", "Light"], self.set_theme, width=145)
-        self.theme_menu.pack(anchor="w", padx=19, pady=(4, 16))
+        self.theme_menu.set(self.preferences.theme)
+        self.theme_menu.pack(anchor="w", padx=19, pady=(4, 5))
+        self.appearance_status = ui.label(appearance, size=13, colour_pair=ui.MUTED)
+        self.appearance_status.pack(anchor="w", padx=19, pady=(0, 8))
+
+        goal = ui.card(content)
+        goal.pack(fill="x", pady=(6, 6))
+        ui.label(goal, "Daily goal", 17, True).pack(anchor="w", padx=19, pady=(12, 2))
+        goal_row = ctk.CTkFrame(goal, fg_color="transparent")
+        goal_row.pack(anchor="w", padx=19, pady=(3, 5))
+        ui.label(goal_row, "Study minutes").pack(side="left", padx=(0, 12))
+        self.goal_entry = ui.entry(goal_row, width=85)
+        self.goal_entry.insert(0, str(self.preferences.daily_goal))
+        self.goal_entry.pack(side="left", padx=(0, 10))
+        self.goal_button = ui.button(goal_row, "Apply goal", self.apply_goal, width=96)
+        self.goal_button.pack(side="left")
+        self.goal_status = ui.label(goal, size=13, colour_pair=ui.MUTED)
+        self.goal_status.pack(anchor="w", padx=19, pady=(0, 8))
 
     def set_theme(self, theme):
+        self.preferences = replace(self.preferences, theme=theme)
         ctk.set_appearance_mode(theme)
         self.progress.draw()
+        self.appearance_status.configure(text=self.save_preferences("Theme saved."))
+
+    def apply_goal(self):
+        try:
+            goal = parse_minutes(self.goal_entry.get())
+            float(goal)
+        except (ValueError, OverflowError):
+            message = "Enter a valid positive number of minutes."
+        else:
+            self.preferences = replace(self.preferences, daily_goal=goal)
+            self.update_daily_goal()
+            message = self.save_preferences("Daily goal saved.")
+        self.goal_status.configure(text=message)
+
+    def save_preferences(self, message):
+        if self.settings_file is not None:
+            try:
+                write_json(self.settings_file, asdict(self.preferences))
+            except OSError:
+                return "Applied for this run. Settings could not be saved."
+        return message
 
     def run_action(self, action):
         self.feedback = ""
@@ -219,11 +271,18 @@ class FocusTimeApp:
 
     def apply_durations(self):
         try:
-            self.cycle.set_durations(*(field.get() for field in self.duration_entries))
+            study, short, long = [parse_minutes(field.get()) for field in self.duration_entries]
+            for minutes in (study, short, long):
+                float(minutes * 60)
+            self.cycle.set_durations(study, short, long)
         except ValueError as error:
             self.settings_feedback = str(error)
+        except OverflowError:
+            self.settings_feedback = "Enter a smaller number of minutes."
         else:
-            self.settings_feedback = "Durations applied."
+            self.preferences = replace(self.preferences, study=study,
+                                       short_break=short, long_break=long)
+            self.settings_feedback = self.save_preferences("Durations applied.")
         self.refresh()
 
     def refresh(self):
@@ -294,8 +353,31 @@ class FocusTimeApp:
                 return False
             del self.pending_sessions[session_id]
         self.retry_button.pack_forget()
-        self.analytics.reload()
+        self.reload_history()
         return True
+
+    def reload_history(self):
+        today = date.today()
+        try:
+            sessions = [] if self.history is None else self.history.load()
+        except (OSError, ValueError, KeyError, TypeError):
+            sessions, has_error = [], True
+        else:
+            has_error = False
+        if (sessions, has_error, today) == (self.sessions, self.history_error, self.loaded_on):
+            return
+        self.sessions = sessions
+        self.history_error = has_error
+        self.loaded_on = today
+        self.update_daily_goal()
+        self.analytics.set_sessions(sessions, has_error)
+        self.history_view.show(sessions, has_error)
+
+    def update_daily_goal(self):
+        today = date.today()
+        minutes = [session.minutes for session in self.sessions if session.completed_on == today]
+        self.daily_goal_card.show(sum(minutes), len(minutes), self.preferences.daily_goal,
+                                  self.history_error)
 
     def retry_history(self):
         if self.save_pending_sessions():
@@ -305,8 +387,8 @@ class FocusTimeApp:
     def tick(self):
         """Refresh the timer and schedule one callback for its next refresh."""
         self.refresh()
-        if self.analytics is not None and self.analytics.loaded_on != date.today():
-            self.analytics.reload()
+        if self.loaded_on != date.today():
+            self.reload_history()
         self.update_id = self.root.after(100, self.tick)
 
     def close(self):
@@ -329,7 +411,9 @@ class FocusTimeApp:
 
 def main():
     root = ctk.CTk()
-    FocusTimeApp(root, history=StudyHistory(Path.home() / ".focustime" / "history"))
+    data = Path.home() / ".focustime"
+    FocusTimeApp(root, history=StudyHistory(data / "history"),
+                 settings_file=data / "preferences.json")
     root.mainloop()
 
 

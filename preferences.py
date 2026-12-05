@@ -1,0 +1,33 @@
+"""Load and save the user's appearance, study goal and timer durations."""
+
+from dataclasses import dataclass
+import json
+
+
+@dataclass(frozen=True)
+class Preferences:
+    theme: str = "Dark"
+    daily_goal: int = 90
+    study: int = 25
+    short_break: int = 5
+    long_break: int = 15
+
+    @classmethod
+    def load(cls, path):
+        if path is None:
+            return cls(), ""
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            preferences = cls(**saved)
+            if preferences.theme not in ("Dark", "Light"):
+                raise ValueError("Invalid theme")
+            for value in (preferences.daily_goal, preferences.study,
+                          preferences.short_break, preferences.long_break):
+                if type(value) is not int or value <= 0:
+                    raise ValueError("Invalid duration")
+                float(value * 60)
+        except FileNotFoundError:
+            return cls(), ""
+        except (OSError, ValueError, TypeError, OverflowError):
+            return cls(), "Saved settings could not be read. FocusTime is using defaults."
+        return preferences, ""

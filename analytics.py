@@ -72,11 +72,9 @@ class BarChart(tk.Canvas):
 
 
 class AnalyticsView(ttk.Frame):
-    def __init__(self, parent, history):
+    def __init__(self, parent, refresh_history):
         super().__init__(parent, padding=(20, 12))
-        self.history = history
         self.sessions = []
-        self.loaded_on = None
         self.subjects = []
 
         toolbar = ttk.Frame(self)
@@ -85,7 +83,7 @@ class AnalyticsView(ttk.Frame):
         self.filter = ttk.Combobox(toolbar, state="readonly", width=21)
         self.filter.pack(side="left", fill="x", expand=True)
         self.filter.bind("<<ComboboxSelected>>", self.render)
-        ttk.Button(toolbar, text="Refresh", command=self.reload).pack(side="left", padx=(8, 0))
+        ttk.Button(toolbar, text="Refresh", command=refresh_history).pack(side="left", padx=(8, 0))
 
         self.summary = ttk.Label(self, font=("Segoe UI", 11, "bold"))
         self.summary.pack(anchor="w", pady=(8, 2))
@@ -112,18 +110,10 @@ class AnalyticsView(ttk.Frame):
         self.comparison.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
         self.comparison.pack(side="left", fill="both", expand=True)
-        self.reload()
-
-    def reload(self):
+    def set_sessions(self, sessions, has_error):
         selected = self.selected_subject()
-        self.loaded_on = date.today()
-        try:
-            self.sessions = self.history.load()
-        except (OSError, ValueError, KeyError, TypeError):
-            self.has_error = True
-            self.sessions = []
-        else:
-            self.has_error = False
+        self.sessions = sessions
+        self.has_error = has_error
         self.subjects = sorted({session.subject for session in self.sessions}, key=str.casefold)
         self.filter.configure(values=["All subjects", *(f"Subject: {name}" for name in self.subjects)])
         self.filter.current(self.subjects.index(selected) + 1 if selected in self.subjects else 0)

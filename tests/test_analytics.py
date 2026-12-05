@@ -3,7 +3,7 @@
 from datetime import date
 import unittest
 
-from analytics import study_totals
+from analytics import period_report, study_totals
 from history import StudySession
 
 
@@ -36,3 +36,21 @@ class TestStudyTotals(unittest.TestCase):
         self.assertEqual(len(totals["daily"]), 7)
         self.assertEqual(len(totals["monthly"]), 6)
         self.assertFalse(any(minutes for _, minutes in totals["monthly"]))
+
+    def test_period_report_uses_exact_bounds_and_does_not_include_future_dates(self):
+        today = date(2024, 3, 2)
+        sessions = [
+            StudySession("Maths", 10, date(2024, 2, 28)),
+            StudySession("Maths", 20, date(2024, 2, 29)),
+            StudySession("Python", 15, date(2024, 2, 29)),
+            StudySession("Python", 60, date(2024, 3, 3)),
+        ]
+        daily = period_report(sessions, today, date(2024, 2, 29), False)
+        self.assertEqual((daily["minutes"], daily["count"]), (35, 2))
+        self.assertEqual(daily["subjects"], [("Maths", 20), ("Python", 15)])
+        self.assertEqual([amount for _, amount in daily["trend"][-2:]], [10, 35])
+        february = period_report(sessions, today, date(2024, 2, 1), True, "Maths")
+        self.assertEqual((february["minutes"], february["count"]), (30, 2))
+        march = period_report(sessions, today, today, True)
+        self.assertEqual(march["minutes"], 0)
+        self.assertEqual(march["trend"][-2:], [("Feb '24", 45), ("Mar '24", 0)])

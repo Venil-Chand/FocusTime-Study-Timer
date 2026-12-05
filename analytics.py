@@ -1,36 +1,76 @@
-"""Calculate study totals and draw the analytics dashboard."""
+﻿"""Study totals and the interactive Matplotlib analytics view."""
 
 from collections import Counter
 from datetime import date, timedelta
-import tkinter as tk
-from tkinter import ttk
+
+import customtkinter as ctk
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
+
+import ui
+
+
+def month_number(day):
+    return (day.year - 1) * 12 + day.month - 1
+
+
+def month_start(number):
+    year, month = divmod(number, 12)
+    return date(year + 1, month + 1, 1)
 
 
 def study_totals(sessions, today, subject=None):
     """Return daily and monthly time series, totals, and subject comparison."""
-    days = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
-    current_month = today.year * 12 + today.month - 1
-    months = [divmod(current_month - offset, 12) for offset in range(5, -1, -1)]
-    daily = Counter()
-    monthly = Counter()
-    subjects = Counter()
+    days = [date.fromordinal(number)
+            for number in range(max(1, today.toordinal() - 6), today.toordinal() + 1)]
+    current_month = month_number(today)
+    months = range(max(0, current_month - 5), current_month + 1)
+    daily, monthly, subjects = Counter(), Counter(), Counter()
     session_count = 0
     for session in sessions:
-        if session.completed_on <= today:
+        day = session.completed_on
+        if day <= today:
             subjects[session.subject] += session.minutes
             if subject is None or session.subject == subject:
-                day = session.completed_on
                 daily[day] += session.minutes
-                monthly[day.year, day.month - 1] += session.minutes
+                monthly[month_number(day)] += session.minutes
                 session_count += 1
     return {
         "today": daily[today],
-        "month": monthly[today.year, today.month - 1],
+        "month": monthly[current_month],
         "sessions": session_count,
         "daily": [(day.strftime("%a"), daily[day]) for day in days],
-        "monthly": [(date(year, month + 1, 1).strftime("%b '%y"),
-                     monthly[year, month]) for year, month in months],
-        "subjects": sorted(subjects.items(), key=lambda item: (-item[1], item[0].casefold())),
+        "monthly": [(month_start(number).strftime("%b '%y"), monthly[number]) for number in months],
+        "subjects": ranked_subjects(subjects),
+    }
+
+
+def ranked_subjects(minutes_by_subject):
+    return sorted(minutes_by_subject.items(), key=lambda item: (-item[1], item[0].casefold()))
+
+
+def period_report(sessions, today, selected, by_month, subject=None):
+    """Get trend buckets and totals for the exact day or calendar month selected."""
+    if by_month:
+        start = selected.replace(day=1)
+        end = (month_start(month_number(start) + 1) - timedelta(days=1)
+               if month_number(start) < month_number(date.max) else date.max)
+        bucket = "monthly"
+    else:
+        start = end = selected
+        bucket = "daily"
+    end = min(end, today)
+    rows = [session for session in sessions if start <= session.completed_on <= end
+            and (subject is None or session.subject == subject)]
+    subject_minutes = Counter()
+    for session in rows:
+        subject_minutes[session.subject] += session.minutes
+    return {
+        "minutes": sum(subject_minutes.values()),
+        "count": len(rows),
+        "trend": study_totals(sessions, end, subject)[bucket],
+        "subjects": ranked_subjects(subject_minutes),
     }
 
 
@@ -39,107 +79,247 @@ def format_minutes(minutes):
     return f"{hours}h {remainder:02d}m" if hours else f"{remainder} min"
 
 
-class BarChart(tk.Canvas):
+class StudyChart:
+    """An embedded figure that can display time trends or a subject breakdown."""
+
     def __init__(self, parent):
-        super().__init__(parent, height=116, width=440, background="white",
-                         highlightthickness=0)
+        self.figure = Figure(figsize=(5.8, 2.1), dpi=100)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
+        self.widget = self.canvas.get_tk_widget()
+        self.widget.configure(highlightthickness=0, borderwidth=0)
+        self.widget.pack(fill="x", padx=12, pady=(1, 10))
+        self.axes = self.figure.add_subplot()
+        self.annotation = None
         self.bars = []
-        self.bind("<Configure>", self.draw)
+        self.patches = []
+        self.canvas.mpl_connect("motion_notify_event", self.hover)
 
-    def show(self, bars):
+    def show(self, bars, category, *, horizontal=False, empty_message="No study time in this range."):
         self.bars = bars
-        self.draw()
-
-    def draw(self, event=None):
-        self.delete("all")
-        if not self.bars:
+        self.patches = []
+        self.annotation = None
+        axes = self.axes
+        axes.clear()
+        surface, muted = ui.colour(ui.SURFACE), ui.colour(ui.MUTED)
+        line, accent, text = ui.colour(ui.BORDER), ui.colour(ui.ACCENT), ui.colour(ui.TEXT)
+        self.figure.set_facecolor(surface)
+        axes.set_facecolor(surface)
+        height = max(168, 86 + 30 * len(bars)) if horizontal else 228
+        self.widget.configure(background=surface, height=height)
+        self.figure.subplots_adjust(left=0.26 if horizontal else 0.10, right=0.96,
+                                    bottom=56 / height, top=0.93)
+        if not any(minutes for _, minutes in bars):
+            axes.set_axis_off()
+            axes.text(0.5, 0.54, empty_message, color=muted,
+                      ha="center", va="center", transform=axes.transAxes, fontsize=11)
+            self.canvas.draw_idle()
             return
-        width = max(1, self.winfo_width() - 24)
-        slot = width / len(self.bars)
-        maximum = max(1, *(minutes for _, minutes in self.bars))
-        self.create_line(12, 88, width + 12, 88, fill="#a9b9cb")
-        for index, (label, minutes) in enumerate(self.bars):
-            center = 12 + slot * (index + 0.5)
-            height = 52 * (minutes / maximum)
-            half_bar = slot * 0.28
-            if minutes:
-                self.create_rectangle(center - half_bar, 88 - height,
-                                      center + half_bar, 88, fill="#217399", outline="")
-            self.create_text(center, 77 - height, text=format_minutes(minutes),
-                             fill="#182b42", font=("Segoe UI", 9))
-            self.create_text(center, 102, text=label, fill="#182b42",
-                             font=("Segoe UI", 9))
+
+        axes.set_axis_on()
+        axes.tick_params(colors=muted, length=0, labelsize=9, pad=6)
+        for spine in axes.spines.values():
+            spine.set_visible(False)
+        positions = range(len(bars))
+        names, values = zip(*bars)
+        axes.set_axisbelow(True)
+        maximum = max(values)
+        if horizontal:
+            short_names = [f"{name[:19]}…" if len(name) > 20 else name for name in names]
+            self.patches = axes.barh(positions, values, height=0.55, color=accent)
+            axes.set_yticks(positions, short_names)
+            axes.invert_yaxis()
+            axes.set_xlim(0, maximum * 1.27)
+            axes.set_xlabel("Study minutes", color=muted, fontsize=9, labelpad=7)
+            axes.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
+            axes.grid(axis="x", color=line, linewidth=0.75)
+        else:
+            colours = [ui.colour(ui.CHART_BAR)] * (len(bars) - 1) + [accent]
+            self.patches = axes.bar(positions, values, width=0.56, color=colours)
+            axes.set_xticks(positions, names)
+            axes.set_ylim(0, maximum * 1.27)
+            axes.set_xlabel(category, color=muted, fontsize=9, labelpad=7)
+            axes.set_ylabel("Minutes", color=muted, fontsize=9, labelpad=7)
+            axes.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
+            axes.grid(axis="y", color=line, linewidth=0.75)
+        axes.bar_label(self.patches, labels=[str(value) if value else "" for value in values],
+                       color=text, padding=5, fontsize=9)
+        self.annotation = axes.annotate(
+            "", xy=(0, 0), xytext=(0, 12), textcoords="offset points",
+            ha="center", color=text, fontsize=9,
+            bbox={"boxstyle": "round,pad=0.45", "fc": ui.colour(ui.FIELD), "ec": line},
+            annotation_clip=False,
+        )
+        self.annotation.set_visible(False)
+        self.canvas.draw_idle()
+
+    def hover(self, event):
+        if self.annotation is None:
+            return
+        if event.inaxes is self.axes:
+            for patch, (label, minutes) in zip(self.patches, self.bars):
+                if minutes and patch.contains(event)[0]:
+                    self.annotation.xy = (event.xdata, event.ydata)
+                    # Keep the tooltip inside the figure for edge bars.
+                    if event.x > self.axes.bbox.x0 + self.axes.bbox.width * 0.72:
+                        self.annotation.set_ha("right")
+                        self.annotation.set_position((-8, 10))
+                    else:
+                        self.annotation.set_ha("left")
+                        self.annotation.set_position((8, 10))
+                    self.annotation.set_text(f"{label} · {format_minutes(minutes)}")
+                    self.annotation.set_visible(True)
+                    self.canvas.draw_idle()
+                    return
+        if self.annotation.get_visible():
+            self.annotation.set_visible(False)
+            self.canvas.draw_idle()
 
 
-class AnalyticsView(ttk.Frame):
+class AnalyticsView:
     def __init__(self, parent, refresh_history):
-        super().__init__(parent, padding=(20, 12))
         self.sessions = []
-        self.subjects = []
+        self.subject_options = {"All Subjects": None}
+        self.has_error = False
+        self.today = date.today()
+        self.day = self.today
+        self.month = self.today.replace(day=1)
+        self.mode = "Daily"
 
-        toolbar = ttk.Frame(self)
-        toolbar.pack(fill="x")
-        ttk.Label(toolbar, text="Subject").pack(side="left", padx=(0, 8))
-        self.filter = ttk.Combobox(toolbar, state="readonly", width=21)
-        self.filter.pack(side="left", fill="x", expand=True)
-        self.filter.bind("<<ComboboxSelected>>", self.render)
-        ttk.Button(toolbar, text="Refresh", command=refresh_history).pack(side="left", padx=(8, 0))
+        filters = ui.card(parent)
+        filters.pack(fill="x", pady=(0, 10))
+        top = ctk.CTkFrame(filters, fg_color="transparent")
+        top.pack(fill="x", padx=14, pady=(11, 5))
+        top.grid_columnconfigure(1, weight=1)
+        self.mode_switch = ctk.CTkSegmentedButton(
+            top, values=["Daily", "Monthly"], command=self.set_mode,
+            fg_color=ui.FIELD, selected_color=ui.SELECTED,
+            selected_hover_color=ui.SELECTED, unselected_color=ui.FIELD,
+            unselected_hover_color=ui.BORDER, text_color=ui.TEXT,
+            height=36, font=("Segoe UI", 13, "bold"),
+        )
+        self.mode_switch.set(self.mode)
+        self.mode_switch.grid(row=0, column=0, sticky="w")
+        self.filter = ui.dropdown(top, list(self.subject_options), self.select_subject,
+                                  width=174, dynamic_resizing=False)
+        self.filter.set("All Subjects")
+        self.filter.grid(row=0, column=1, sticky="e", padx=(8, 0))
+        ui.button(top, "Refresh", refresh_history, width=70).grid(row=0, column=2, padx=(8, 0))
 
-        self.summary = ttk.Label(self, font=("Segoe UI", 11, "bold"))
-        self.summary.pack(anchor="w", pady=(8, 2))
-        self.message = ttk.Label(self, wraplength=400)
-        self.message.pack(anchor="w")
+        dates = ctk.CTkFrame(filters, fg_color="transparent")
+        dates.pack(fill="x", padx=14, pady=(4, 11))
+        self.period_label = ui.label(dates, size=13, colour_pair=ui.MUTED, width=121, anchor="w")
+        self.period_label.pack(side="left", padx=(0, 4))
+        self.previous = ui.button(dates, "‹", lambda: self.move(-1), width=35)
+        self.previous.pack(side="left", padx=(0, 5))
+        self.period_entry = ui.entry(dates, width=117)
+        self.period_entry.pack(side="left", padx=(0, 5))
+        self.period_entry.bind("<Return>", self.select_period)
+        self.next = ui.button(dates, "›", lambda: self.move(1), width=35)
+        self.next.pack(side="left", padx=(0, 5))
+        ui.button(dates, "Go", self.select_period, width=44).pack(side="left")
+        self.error = ui.label(filters, size=13, colour_pair=ui.MUTED, height=22)
+        self.summary = ui.label(dates, size=13, bold=True)
+        self.summary.pack(side="right", padx=(4, 0))
 
-        ttk.Label(self, text="Daily study · Last 7 days").pack(anchor="w", pady=(6, 2))
-        self.daily = BarChart(self)
-        self.daily.pack(fill="x")
-        ttk.Label(self, text="Monthly study · Last 6 months").pack(anchor="w", pady=(6, 2))
-        self.monthly = BarChart(self)
-        self.monthly.pack(fill="x")
+        trend_card = ui.card(parent)
+        trend_card.pack(fill="x", pady=(0, 10))
+        self.trend_title = ui.label(trend_card, size=17, bold=True)
+        self.trend_title.pack(anchor="w", padx=16, pady=(9, 0))
+        self.trend = StudyChart(trend_card)
 
-        ttk.Label(self, text="Subject comparison · All time").pack(anchor="w", pady=(6, 2))
-        comparison = ttk.Frame(self)
-        comparison.pack(fill="both", expand=True)
-        self.comparison = ttk.Treeview(comparison, columns=("subject", "time"),
-                                       show="headings", height=3)
-        self.comparison.heading("subject", text="Subject")
-        self.comparison.heading("time", text="Study time")
-        self.comparison.column("subject", width=260)
-        self.comparison.column("time", width=100, anchor="e", stretch=False)
-        scrollbar = ttk.Scrollbar(comparison, command=self.comparison.yview)
-        self.comparison.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
-        self.comparison.pack(side="left", fill="both", expand=True)
+        subject_card = ui.card(parent)
+        subject_card.pack(fill="x", pady=(0, 6))
+        ui.label(subject_card, "Study time by subject", 17, True).pack(
+            anchor="w", padx=16, pady=(9, 0)
+        )
+        self.comparison = StudyChart(subject_card)
+        self.sync_period()
+
     def set_sessions(self, sessions, has_error):
-        selected = self.selected_subject()
+        current_date = date.today()
+        if self.day == self.today:
+            self.day = current_date
+        if self.month == self.today.replace(day=1):
+            self.month = current_date.replace(day=1)
+        self.today = current_date
         self.sessions = sessions
         self.has_error = has_error
-        self.subjects = sorted({session.subject for session in self.sessions}, key=str.casefold)
-        self.filter.configure(values=["All subjects", *(f"Subject: {name}" for name in self.subjects)])
-        self.filter.current(self.subjects.index(selected) + 1 if selected in self.subjects else 0)
+        selected = self.filter.get()
+        names = sorted({session.subject for session in sessions}, key=str.casefold)
+        self.subject_options = {"All Subjects": None, **{f"Subject · {name}": name for name in names}}
+        self.filter.configure(values=list(self.subject_options))
+        self.filter.set(selected if selected in self.subject_options else "All Subjects")
+        self.sync_period()
+
+    def set_mode(self, mode):
+        self.mode = mode
+        self.sync_period()
+
+    def select_subject(self, choice):
         self.render()
 
-    def selected_subject(self):
-        index = self.filter.current()
-        return self.subjects[index - 1] if index > 0 else None
+    def sync_period(self):
+        monthly = self.mode == "Monthly"
+        selected = self.month if monthly else self.day
+        latest = self.today.replace(day=1) if monthly else self.today
+        self.period_label.configure(text="Month (YYYY-MM)" if monthly else "Date (YYYY-MM-DD)")
+        self.period_entry.delete(0, "end")
+        self.period_entry.insert(0, selected.isoformat()[:7] if monthly else selected.isoformat())
+        self.next.configure(state="disabled" if selected >= latest else "normal")
+        self.previous.configure(state="disabled" if selected == date.min else "normal")
+        self.error.pack_forget()
+        self.render()
 
-    def render(self, event=None):
-        totals = study_totals(self.sessions, date.today(), self.selected_subject())
-        if self.has_error:
-            self.summary.configure(text="Study totals unavailable")
-            self.message.configure(text="History could not be read. Select Refresh to retry.")
-            self.daily.show([])
-            self.monthly.show([])
+    def select_period(self, event=None):
+        monthly = self.mode == "Monthly"
+        value = self.period_entry.get().strip()
+        try:
+            selected = date.fromisoformat(f"{value}-01" if monthly else value)
+            if value != (selected.isoformat()[:7] if monthly else selected.isoformat()):
+                raise ValueError
+        except ValueError:
+            self.show_error("Enter a month as YYYY-MM." if monthly else "Enter a date as YYYY-MM-DD.")
+            return
+        if selected > self.today:
+            self.show_error("Choose a period on or before today.")
+            return
+        if monthly:
+            self.month = selected
         else:
-            self.summary.configure(
-                text=f"Today  {format_minutes(totals['today'])}     "
-                f"This month  {format_minutes(totals['month'])}     "
-                f"Sessions  {totals['sessions']}"
-            )
-            self.message.configure(text="" if totals["sessions"] else "No completed sessions yet.")
-            self.daily.show(totals["daily"])
-            self.monthly.show(totals["monthly"])
-        for row in self.comparison.get_children():
-            self.comparison.delete(row)
-        for subject, minutes in totals["subjects"]:
-            self.comparison.insert("", "end", values=(subject, format_minutes(minutes)))
+            self.day = selected
+        self.sync_period()
+
+    def show_error(self, message):
+        self.error.configure(text=message)
+        self.error.pack(anchor="w", padx=14, pady=(0, 8))
+
+    def move(self, step):
+        if step == 1 and self.next.cget("state") == "disabled":
+            return
+        if step == -1 and self.previous.cget("state") == "disabled":
+            return
+        if self.mode == "Monthly":
+            self.month = month_start(month_number(self.month) + step)
+        else:
+            self.day += timedelta(days=step)
+        self.sync_period()
+
+    def render(self):
+        monthly = self.mode == "Monthly"
+        selected = self.month if monthly else self.day
+        report = period_report(self.sessions, self.today, selected, monthly,
+                               self.subject_options[self.filter.get()])
+        self.trend_title.configure(text="Monthly study · 6-month trend" if monthly
+                                   else "Daily study · 7-day trend")
+        if self.has_error:
+            self.summary.configure(text="History unavailable")
+            self.trend.show([], "", empty_message="Study history could not be read.")
+            self.comparison.show([], "", horizontal=True,
+                                 empty_message="Select Refresh to try again.")
+            return
+        count = report["count"]
+        self.summary.configure(text=f"{format_minutes(report['minutes'])} · {count} "
+                               f"session{'s' if count != 1 else ''}")
+        self.trend.show(report["trend"], "Month" if monthly else "Day of week")
+        self.comparison.show(report["subjects"], "Subject", horizontal=True,
+                             empty_message="No completed sessions in this period.")

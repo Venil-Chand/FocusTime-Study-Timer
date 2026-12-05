@@ -17,6 +17,7 @@ ACCENT = ("#087761", "#59DFB9")
 ACCENT_HOVER = ("#096450", "#87EACA")
 ON_ACCENT = ("#FFFFFF", "#09251F")
 SELECTED = ("#D8F0E8", "#193D3C")
+CHART_BAR = ("#438579", "#359E8C")
 
 
 def colour(pair):

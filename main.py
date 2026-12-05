@@ -49,9 +49,7 @@ class FocusTimeApp:
         self.subject = tk.StringVar(root, value=self.cycle.subject)
         self.build_navigation()
         self.build_dashboard()
-        page = self.add_page("Analytics")
-        self.analytics = AnalyticsView(page, self.reload_history)
-        self.analytics.pack(fill="both", expand=True)
+        self.analytics = AnalyticsView(self.scroll_page("Analytics"), self.reload_history)
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history)
         self.build_settings()
         self.reload_history()
@@ -229,6 +227,7 @@ class FocusTimeApp:
         self.preferences = replace(self.preferences, theme=theme)
         ctk.set_appearance_mode(theme)
         self.progress.draw()
+        self.analytics.render()
         self.appearance_status.configure(text=self.save_preferences("Theme saved."))
 
     def apply_goal(self):
@@ -403,9 +402,13 @@ class FocusTimeApp:
                 return
         self.root.after_cancel(self.update_id)
         self.update_id = None
+        # Finish Matplotlib's queued idle draws while their widgets still exist.
+        self.root.update_idletasks()
         # CustomTkinter also schedules DPI and appearance callbacks on this window.
         for callback in self.root.tk.call("after", "info"):
-            self.root.after_cancel(callback)
+            command, _ = self.root.tk.call("after", "info", callback)
+            if command in (self.root._tclCommands or []):
+                self.root.after_cancel(callback)
         self.root.destroy()
 
 

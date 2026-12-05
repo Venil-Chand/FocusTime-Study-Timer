@@ -1,6 +1,6 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import tkinter as tk
@@ -132,16 +132,33 @@ class TestFocusTimeApp(unittest.TestCase):
         self.clock.advance(60)
         self.wait_for_refresh()
         view = self.app.analytics
-        self.assertEqual(view.daily.bars[-1][1], 1)
+        self.assertEqual(view.trend.bars[-1][1], 1)
         self.history.save("another", StudySession("Python", 15, date.today()))
+        self.history.save("prior", StudySession("Maths", 20, date.today() - timedelta(days=1)))
         self.app.reload_history()
-        self.assertEqual(view.daily.bars[-1][1], 16)
-        view.filter.current(2)
-        view.filter.event_generate("<<ComboboxSelected>>")
-        self.root.update()
-        self.assertEqual(view.daily.bars[-1][1], 15)
-        self.assertEqual(view.monthly.bars[-1][1], 15)
-        self.assertEqual(len(view.comparison.get_children()), 2)
+        self.assertEqual(view.trend.bars[-1][1], 16)
+        self.assertEqual(view.comparison.bars, [("Python", 15), ("Maths", 1)])
+        view.filter.set("Subject · Python")
+        view.select_subject("Subject · Python")
+        self.assertEqual(view.trend.bars[-1][1], 15)
+        self.assertEqual(view.comparison.bars, [("Python", 15)])
+        view.previous.invoke()
+        self.assertEqual(view.trend.bars[-1][1], 0)
+        view.next.invoke()
+        self.assertEqual(view.trend.bars[-1][1], 15)
+        view.set_mode("Monthly")
+        self.assertEqual(view.trend.bars[-1][1], 15)
+        self.assertEqual(view.next.cget("state"), "disabled")
+        view.previous.invoke()
+        self.assertEqual(view.trend.bars[-1][1], 0)
+        view.period_entry.delete(0, "end")
+        view.period_entry.insert(0, "invalid")
+        view.select_period()
+        self.assertIn("YYYY-MM", view.error.cget("text"))
+        view.period_entry.delete(0, "end")
+        view.period_entry.insert(0, date.today().isoformat()[:7])
+        view.select_period()
+        self.assertEqual(view.trend.bars[-1][1], 15)
 
     def test_dashboard_history_and_goal_use_the_saved_sessions(self):
         self.history.save("today", StudySession("Maths", 30, date.today()))

@@ -24,15 +24,24 @@ class FocusTimeApp:
             self.cycle.on_study_completed = self.record_session
 
         root.title("FocusTime")
-        root.minsize(480, 530)
-        root.configure(background="#edf2f7")
+        root.minsize(710, 580)
+        root.configure(background="#f0f4f8")
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         style = ttk.Style(root)
         style.theme_use("clam")
-        style.configure("TFrame", background="#edf2f7")
-        style.configure("TLabel", background="#edf2f7", foreground="#182b42",
+        style.configure("TFrame", background="#f0f4f8")
+        style.configure("TLabel", background="#f0f4f8", foreground="#182b42",
                         font=("Segoe UI", 11))
+        style.configure("Card.TFrame", background="#ffffff")
+        style.configure("Card.TLabel", background="#ffffff", foreground="#182b42")
+        style.configure("Clock.TLabel", background="#ffffff", foreground="#102a43",
+                        font=("Consolas", 58, "bold"))
+        style.configure("Section.TLabel", background="#ffffff", foreground="#182b42",
+                        font=("Segoe UI", 13, "bold"))
+        style.configure("TNotebook", background="#f0f4f8", borderwidth=0)
+        style.configure("TNotebook.Tab", padding=(16, 8), font=("Segoe UI", 10, "bold"))
+        style.map("TNotebook.Tab", background=[("selected", "#ffffff")])
         style.configure("TButton", font=("Segoe UI", 10), padding=(10, 6))
         style.configure("Start.TButton", background="#175578", foreground="white")
         style.map("Start.TButton", background=[("disabled", "#d4dce6"),
@@ -40,35 +49,41 @@ class FocusTimeApp:
                   foreground=[("disabled", "#49596b")])
         style.configure("Horizontal.TProgressbar", background="#217399",
                         troughcolor="#d4dce6")
-        style.configure("TLabelframe", background="#edf2f7")
-        style.configure("TLabelframe.Label", background="#edf2f7",
-                        foreground="#182b42", font=("Segoe UI", 10, "bold"))
-
+        header = ttk.Frame(root, padding=(24, 14))
+        header.pack(fill="x")
+        ttk.Label(header, text="FocusTime", font=("Segoe UI", 24, "bold")).pack(anchor="w")
         notebook = ttk.Notebook(root)
-        notebook.pack(fill="both", expand=True)
-        panel = ttk.Frame(notebook, padding=(28, 20))
+        notebook.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        panel = ttk.Frame(notebook, padding=(0, 14, 0, 0))
         notebook.add(panel, text="Timer")
         self.analytics = None
         if history is not None:
             self.analytics = AnalyticsView(notebook, history)
             notebook.add(self.analytics, text="Analytics")
-        ttk.Label(panel, text="FocusTime", font=("Segoe UI", 23, "bold")).pack(anchor="w")
-        ttk.Label(panel, text="Subject").pack(anchor="w", pady=(12, 2))
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(0, weight=1)
+        timer_card = ttk.Frame(panel, padding=(20, 18), style="Card.TFrame")
+        timer_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        settings = ttk.Frame(panel, padding=(16, 18), style="Card.TFrame")
+        settings.grid(row=0, column=1, sticky="nsew")
+
+        ttk.Label(settings, text="Session settings", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(settings, text="Subject", style="Card.TLabel").pack(anchor="w", pady=(12, 2))
         self.subject = tk.StringVar(root, value=self.cycle.subject)
-        self.subject_entry = ttk.Entry(panel, textvariable=self.subject)
+        self.subject_entry = ttk.Entry(settings, textvariable=self.subject, width=23)
         self.subject_entry.pack(fill="x")
 
-        self.mode_label = ttk.Label(panel, font=("Segoe UI", 12, "bold"))
-        self.mode_label.pack(pady=(16, 0))
-        self.countdown = ttk.Label(panel, font=("Consolas", 50, "bold"))
+        self.mode_label = ttk.Label(timer_card, style="Section.TLabel")
+        self.mode_label.pack()
+        self.countdown = ttk.Label(timer_card, style="Clock.TLabel")
         self.countdown.pack()
-        self.progress = ttk.Progressbar(panel, mode="determinate")
-        self.progress.pack(fill="x", pady=(0, 6))
-        self.cycle_label = ttk.Label(panel)
+        self.progress = ttk.Progressbar(timer_card, mode="determinate")
+        self.progress.pack(fill="x", pady=(2, 8))
+        self.cycle_label = ttk.Label(timer_card, style="Card.TLabel")
         self.cycle_label.pack()
 
-        controls = ttk.Frame(panel)
-        controls.pack(pady=(12, 4))
+        controls = ttk.Frame(timer_card, style="Card.TFrame")
+        controls.pack(pady=(18, 6))
         self.start_button = ttk.Button(controls, style="Start.TButton",
                                        command=self.start)
         self.start_button.pack(side="left", padx=3)
@@ -76,31 +91,36 @@ class FocusTimeApp:
         self.resume_button = self.add_button(controls, "Resume", self.cycle.resume)
         self.reset_button = self.add_button(controls, "Reset", self.cycle.reset)
         self.skip_button = ttk.Button(
-            panel, text="Skip break",
+            timer_card, text="Skip break",
             command=lambda: self.run_action(self.cycle.skip_break),
         )
         self.skip_button.pack()
 
-        self.status = ttk.Label(panel, wraplength=410, justify="left")
-        self.status.pack(fill="x", pady=(6, 8))
+        self.status = ttk.Label(timer_card, wraplength=325, justify="left", style="Card.TLabel")
+        self.status.pack(fill="x", pady=(18, 0))
 
-        settings = ttk.LabelFrame(panel, text="Durations in minutes", padding=8)
-        settings.pack(fill="x")
+        ttk.Label(settings, text="Durations in minutes", style="Card.TLabel").pack(
+            anchor="w", pady=(18, 4)
+        )
+        duration_fields = ttk.Frame(settings, style="Card.TFrame")
+        duration_fields.pack(fill="x")
         self.duration_entries = []
         durations = (
             ("Study", self.cycle.study_minutes),
             ("Short break", self.cycle.short_break_minutes),
             ("Long break", self.cycle.long_break_minutes),
         )
-        for column, (label, minutes) in enumerate(durations):
-            ttk.Label(settings, text=label).grid(row=0, column=column, sticky="w", padx=4)
-            entry = ttk.Entry(settings, width=8)
+        for row, (label, minutes) in enumerate(durations):
+            ttk.Label(duration_fields, text=label, style="Card.TLabel").grid(
+                row=row, column=0, sticky="w", padx=(0, 8), pady=3
+            )
+            entry = ttk.Entry(duration_fields, width=6)
             entry.insert(0, str(minutes))
-            entry.grid(row=1, column=column, sticky="w", padx=4)
+            entry.grid(row=row, column=1, sticky="w", pady=3)
             self.duration_entries.append(entry)
         self.apply_button = ttk.Button(settings, text="Apply", command=self.apply_durations)
-        self.apply_button.grid(row=1, column=3, padx=4)
-        self.retry_button = ttk.Button(panel, text="Retry history", command=self.retry_history)
+        self.apply_button.pack(fill="x", pady=(10, 0))
+        self.retry_button = ttk.Button(timer_card, text="Retry history", command=self.retry_history)
 
         self.subject_entry.focus_set()
         self.tick()

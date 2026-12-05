@@ -12,6 +12,7 @@ FocusTime has a Tkinter desktop interface for study sessions and breaks.
 - Asks for the subject you are studying before a session can start.
 - Accepts custom durations in whole minutes, and rejects zero, negative numbers, decimals and words.
 - Keeps time with the computer's clock, so the countdown stays accurate even when it is not checked every second.
+- Saves completed study sessions to JSON and shows study time and completed-session totals in the Analytics tab.
 
 ## Requirements
 
@@ -26,6 +27,12 @@ python main.py
 ```
 
 Enter a subject and select **Start**. To change a duration, enter whole minutes and select **Apply** before starting the countdown. When a study session finishes, choose **Start break** or **Skip break**. The cycle counter returns to zero after you finish or skip the long break.
+
+## Study analytics
+
+Open **Analytics** to see minutes studied over the last seven days and six calendar months, including the current day and month. Pick a subject to filter the charts and summary or use **All subjects** to see everything. The comparison table ranks subjects by all-time study minutes. The session count is all-time for the selected subject.
+
+Only completed study countdowns are saved. Pauses, breaks, and reset countdowns add no study minutes. FocusTime assigns each record to the local date on which it detects completion and stores one JSON file per session in `~/.focustime/history`. Keep that folder to retain your history when moving to another computer.
 
 ## Run the tests
 
@@ -71,7 +78,9 @@ Call `cycle.display()` again while a session is running to see the time go down.
 | `main.py` | Creates the Tkinter window, connects buttons to the cycle and schedules display updates. |
 | `timer.py` | `StudyTimer`: one countdown with start, pause, resume and reset. `format_mmss` shows seconds as MM:SS. |
 | `pomodoro.py` | `PomodoroCycle`: the study and break rules. `parse_minutes` checks the durations a student enters. |
-| `tests/` | Countdown, Pomodoro and Tkinter tests written with `unittest`. |
+| `history.py` | Saves and reloads completed study sessions as JSON. |
+| `analytics.py` | Groups sessions by date and subject and displays charts and totals. |
+| `tests/` | Countdown, Pomodoro, analytics and Tkinter tests written with `unittest`. |
 
 ## Python concepts used
 
@@ -80,10 +89,6 @@ Call `cycle.display()` again while a session is running to see the time go down.
 - **A clock that only moves forward:** `time.monotonic()` is not affected when the computer's clock is changed, so the countdown cannot jump.
 - **Testing with a fake clock:** the timer accepts a `clock` function, so the tests can move time forward by hand.
 - **f-strings** for building messages such as `f"Studying {self.subject}."`.
-
-## Planned features
-
-- JSON study history, completed session records and daily productivity statistics.
 
 ## License
 

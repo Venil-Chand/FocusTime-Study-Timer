@@ -1,60 +1,76 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
+from datetime import date, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
+import customtkinter as ctk
+
+from history import StudyHistory, StudySession
 from main import FocusTimeApp
 from pomodoro import PomodoroCycle
+from preferences import Preferences
 from tests.test_pomodoro import FakeClock
 
 
 class TestFocusTimeApp(unittest.TestCase):
     def setUp(self):
         try:
-            self.root = tk.Tk()
+            self.root = ctk.CTk()
         except tk.TclError as error:
             self.skipTest(f"Tk window unavailable: {error}")
         self.root.withdraw()
         self.clock = FakeClock()
         cycle = PomodoroCycle(clock=self.clock, study_minutes=1,
                               short_break_minutes=2, long_break_minutes=3)
-        self.app = FocusTimeApp(self.root, cycle)
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.history = StudyHistory(folder.name)
+        self.settings_file = Path(folder.name) / "preferences.json"
+        self.app = FocusTimeApp(self.root, cycle, self.history, self.settings_file)
         self.addCleanup(self.app.close)
 
     def wait_for_refresh(self):
-        # Run the real Tk event loop long enough for its scheduled refresh.
-        self.root.after(130, self.root.quit)
-        self.root.mainloop()
+        # Let Tk process events until the scheduled refresh has run.
+        done = tk.BooleanVar(self.root, value=False)
+        self.root.after(130, done.set, True)
+        self.root.wait_variable(done)
 
     def test_study_controls_and_single_scheduled_callback(self):
         app = self.app
         self.assertEqual(app.countdown.cget("text"), "01:00")
-        self.assertTrue(app.pause_button.instate(["disabled"]))
-        self.assertTrue(app.resume_button.instate(["disabled"]))
+        self.assertEqual(app.pause_button.cget("state"), "disabled")
+        self.assertEqual(app.resume_button.cget("state"), "disabled")
         app.start_button.invoke()
         self.assertEqual(app.status.cget("text"), "Enter a subject name.")
         app.subject.set("Python")
         scheduled = app.update_id
+        callbacks = self.root.tk.call("after", "info")
         app.start_button.invoke()
-        self.assertTrue(app.start_button.instate(["disabled"]))
+        self.assertEqual(app.start_button.cget("state"), "disabled")
         self.clock.advance(10)
         app.start_button.invoke()
         app.pause_button.invoke()
-        self.assertTrue(app.resume_button.instate(["!disabled"]))
+        self.assertEqual(app.resume_button.cget("state"), "normal")
         self.assertEqual(app.countdown.cget("text"), "00:50")
         self.clock.advance(100)
         app.refresh()
         self.assertEqual(app.countdown.cget("text"), "00:50")
         app.resume_button.invoke()
         app.resume_button.invoke()
-        self.assertEqual(self.root.tk.call("after", "info"), (scheduled,))
+        self.assertEqual(app.update_id, scheduled)
+        self.assertEqual(self.root.tk.call("after", "info"), callbacks)
         self.clock.advance(5)
         self.wait_for_refresh()
         self.assertEqual(app.countdown.cget("text"), "00:45")
-        self.assertEqual(float(app.progress.cget("value")), 15)
+        self.assertAlmostEqual(app.progress.fraction, 0.25)
         app.reset_button.invoke()
         self.assertEqual(app.countdown.cget("text"), "01:00")
         self.assertEqual(app.cycle.completed_in_cycle, 0)
+        self.assertEqual(self.history.load(), [])
 
     def test_scheduled_refresh_offers_breaks_and_counts_each_study_once(self):
         app = self.app
@@ -89,6 +105,7 @@ class TestFocusTimeApp(unittest.TestCase):
         self.wait_for_refresh()
         self.assertEqual(app.mode_label.cget("text"), "Study")
         self.assertEqual(app.cycle.completed_in_cycle, 0)
+        self.assertEqual(self.history.load(), [StudySession("Maths", 1, date.today())] * 4)
 
     def test_apply_validates_durations_and_updates_countdown(self):
         app = self.app
@@ -96,7 +113,7 @@ class TestFocusTimeApp(unittest.TestCase):
         entry.delete(0, "end")
         entry.insert(0, "0")
         app.apply_button.invoke()
-        self.assertIn("greater than zero", app.status.cget("text"))
+        self.assertIn("greater than zero", app.settings_status.cget("text"))
         self.assertEqual(app.countdown.cget("text"), "01:00")
         entry.delete(0, "end")
         entry.insert(0, "10")
@@ -104,9 +121,88 @@ class TestFocusTimeApp(unittest.TestCase):
         self.assertEqual(app.countdown.cget("text"), "10:00")
         app.subject.set("Maths")
         app.start_button.invoke()
-        self.assertTrue(app.apply_button.instate(["disabled"]))
+        self.assertEqual(app.apply_button.cget("state"), "disabled")
 
     def test_close_cancels_scheduled_refresh(self):
         scheduled = self.app.update_id
         self.app.close()
         self.assertNotIn(scheduled, self.root.tk.call("after", "info"))
+
+    def test_analytics_updates_after_session_and_filters_both_charts(self):
+        self.app.subject.set("Maths")
+        self.app.start_button.invoke()
+        self.clock.advance(60)
+        self.wait_for_refresh()
+        view = self.app.analytics
+        self.assertEqual(view.trend.bars[-1][1], 1)
+        self.history.save("another", StudySession("Python", 15, date.today()))
+        self.history.save("prior", StudySession("Maths", 20, date.today() - timedelta(days=1)))
+        self.app.reload_history()
+        self.assertEqual(view.trend.bars[-1][1], 16)
+        self.assertEqual(view.comparison.bars, [("Python", 15), ("Maths", 1)])
+        view.filter.set("Subject · Python")
+        view.select_subject("Subject · Python")
+        self.assertEqual(view.trend.bars[-1][1], 15)
+        self.assertEqual(view.comparison.bars, [("Python", 15)])
+        view.previous.invoke()
+        self.assertEqual(view.trend.bars[-1][1], 0)
+        view.next.invoke()
+        self.assertEqual(view.trend.bars[-1][1], 15)
+        view.set_mode("Monthly")
+        self.assertEqual(view.trend.bars[-1][1], 15)
+        self.assertEqual(view.next.cget("state"), "disabled")
+        view.previous.invoke()
+        self.assertEqual(view.trend.bars[-1][1], 0)
+        view.period_entry.delete(0, "end")
+        view.period_entry.insert(0, "invalid")
+        view.select_period()
+        self.assertIn("YYYY-MM", view.error.cget("text"))
+        view.period_entry.delete(0, "end")
+        view.period_entry.insert(0, date.today().isoformat()[:7])
+        view.select_period()
+        self.assertEqual(view.trend.bars[-1][1], 15)
+
+    def test_dashboard_history_and_goal_use_the_saved_sessions(self):
+        self.history.save("today", StudySession("Maths", 30, date.today()))
+        self.history.save("old", StudySession("Python", 15, date(2025, 1, 1)))
+        self.app.reload_history()
+        self.assertEqual(self.app.daily_goal_card.time.cget("text"), "30 min")
+        self.assertEqual(self.app.daily_goal_card.sessions.cget("text"), "1 session completed today")
+        self.assertEqual(self.app.history_view.total.cget("text"), "45 min")
+        self.assertEqual(self.app.history_view.rows[0].cget("text"), "Maths")
+        self.app.goal_entry.delete(0, "end")
+        self.app.goal_entry.insert(0, "60")
+        self.app.goal_button.invoke()
+        self.assertAlmostEqual(self.app.daily_goal_card.progress.get(), 0.5)
+        self.app.set_theme("Light")
+        preferences, error = Preferences.load(self.settings_file)
+        self.assertFalse(error)
+        self.assertEqual((preferences.theme, preferences.daily_goal), ("Light", 60))
+
+    def test_invalid_daily_goal_keeps_the_previous_goal(self):
+        self.app.goal_entry.delete(0, "end")
+        self.app.goal_entry.insert(0, "-5")
+        self.app.goal_button.invoke()
+        self.assertEqual(self.app.preferences.daily_goal, 90)
+        self.assertIn("positive", self.app.goal_status.cget("text"))
+
+    def test_timer_tick_does_not_render_charts_and_theme_change_does(self):
+        analytics = self.app.analytics
+        dark = analytics.trend.figure.get_facecolor()
+        with patch.object(analytics, "render", wraps=analytics.render) as render:
+            self.wait_for_refresh()
+            render.assert_not_called()
+            self.app.set_theme("Light")
+            render.assert_called_once()
+        self.assertNotEqual(analytics.trend.figure.get_facecolor(), dark)
+
+    def test_scaling_does_not_restore_hidden_pages(self):
+        self.app.show_page("Settings")
+        self.app.show_page("Dashboard")
+        try:
+            ctk.set_widget_scaling(1.25)
+            self.root.update()
+            visible = [name for name, page in self.app.pages.items() if page.winfo_manager()]
+            self.assertEqual(visible, ["Dashboard"])
+        finally:
+            ctk.set_widget_scaling(1.0)

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "focustime",
+  "version": "0.1.0",
+  "description": "Answer questions about completed study sessions saved by the FocusTime desktop app.",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "FocusTime",
+        "shortDescription": "Summarize your study time",
+        "developerName": "Venil Chand",
+        "category": "Productivity",
+        "capabilities": ["Read"],
+        "brandColor": "#087761",
+        "logo": "./assets/focustime.svg",
+        "composerIcon": "./assets/focustime.svg",
+        "defaultPrompt": [
+          "How much did I study today?",
+          "Which subject did I spend the most time on this month?"
+        ]
+      }
+    }
+  }
+}

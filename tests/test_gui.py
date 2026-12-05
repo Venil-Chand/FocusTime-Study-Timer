@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 import customtkinter as ctk
 
@@ -33,9 +34,10 @@ class TestFocusTimeApp(unittest.TestCase):
         self.addCleanup(self.app.close)
 
     def wait_for_refresh(self):
-        # Run the real Tk event loop long enough for its scheduled refresh.
-        self.root.after(130, self.root.quit)
-        self.root.mainloop()
+        # Let Tk process events until the scheduled refresh has run.
+        done = tk.BooleanVar(self.root, value=False)
+        self.root.after(130, done.set, True)
+        self.root.wait_variable(done)
 
     def test_study_controls_and_single_scheduled_callback(self):
         app = self.app
@@ -183,3 +185,24 @@ class TestFocusTimeApp(unittest.TestCase):
         self.app.goal_button.invoke()
         self.assertEqual(self.app.preferences.daily_goal, 90)
         self.assertIn("positive", self.app.goal_status.cget("text"))
+
+    def test_timer_tick_does_not_render_charts_and_theme_change_does(self):
+        analytics = self.app.analytics
+        dark = analytics.trend.figure.get_facecolor()
+        with patch.object(analytics, "render", wraps=analytics.render) as render:
+            self.wait_for_refresh()
+            render.assert_not_called()
+            self.app.set_theme("Light")
+            render.assert_called_once()
+        self.assertNotEqual(analytics.trend.figure.get_facecolor(), dark)
+
+    def test_scaling_does_not_restore_hidden_pages(self):
+        self.app.show_page("Settings")
+        self.app.show_page("Dashboard")
+        try:
+            ctk.set_widget_scaling(1.25)
+            self.root.update()
+            visible = [name for name, page in self.app.pages.items() if page.winfo_manager()]
+            self.assertEqual(visible, ["Dashboard"])
+        finally:
+            ctk.set_widget_scaling(1.0)

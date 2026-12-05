@@ -41,8 +41,7 @@ class FocusTimeApp:
         ctk.set_appearance_mode(self.preferences.theme)
         root.title("FocusTime")
         root.configure(fg_color=ui.BACKGROUND)
-        root.minsize(790, 460)
-        root.geometry("1060x700")
+        ui.size_window(root)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.grid_columnconfigure(1, weight=1)
         root.grid_rowconfigure(0, weight=1)
@@ -80,11 +79,13 @@ class FocusTimeApp:
         page = ctk.CTkFrame(self.workspace, fg_color="transparent")
         self.pages[name] = page
         nav = ctk.CTkButton(
-            self.sidebar, text=name, anchor="w", height=39, corner_radius=8,
+            self.sidebar, text=name, image=ui.navigation_icon(name), compound="left",
+            anchor="w", height=39, corner_radius=8,
             font=("Segoe UI", 14, "bold"), text_color=ui.MUTED,
             fg_color="transparent", hover_color=ui.FIELD,
             command=lambda: self.show_page(name),
         )
+        ui.keyboard_button(nav)
         nav.grid(row=len(self.pages), column=0, sticky="ew", padx=12, pady=3)
         self.nav_buttons[name] = nav
         return page
@@ -96,7 +97,9 @@ class FocusTimeApp:
                 page.grid(row=1, column=0, sticky="nsew")
                 nav.configure(fg_color=ui.SELECTED, text_color=ui.ACCENT)
             else:
-                page.grid_remove()
+                # Forget its saved grid placement so CustomTkinter will not show
+                # the hidden page again when the display scaling changes.
+                page.grid_forget()
                 nav.configure(fg_color="transparent", text_color=ui.MUTED)
         self.heading.configure(text=name)
 
@@ -110,8 +113,8 @@ class FocusTimeApp:
 
     def build_dashboard(self):
         content = self.scroll_page("Dashboard")
-        content.grid_columnconfigure(0, weight=3, minsize=326)
-        content.grid_columnconfigure(1, weight=2, minsize=216)
+        content.grid_columnconfigure(0, weight=3, minsize=326, uniform="dashboard")
+        content.grid_columnconfigure(1, weight=2, minsize=216, uniform="dashboard")
         timer_card = ui.card(content)
         timer_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12), pady=(0, 6))
         right = ctk.CTkFrame(content, fg_color="transparent")
@@ -120,7 +123,7 @@ class FocusTimeApp:
         self.daily_goal_card.pack(fill="x", pady=(0, 12))
 
         ui.label(timer_card, "Focus timer", 17, True).pack(anchor="w", padx=18, pady=(13, 0))
-        face = ctk.CTkFrame(timer_card, height=255, fg_color="transparent")
+        face = ctk.CTkFrame(timer_card, height=266, fg_color="transparent")
         face.pack(fill="x", padx=10)
         self.progress = ui.TimerRing(face)
         self.progress.place(relwidth=1, relheight=1)
@@ -161,6 +164,7 @@ class FocusTimeApp:
         self.subject_entry = ui.entry(session, textvariable=self.subject,
                                       placeholder_text="e.g. Computer Science")
         self.subject_entry.pack(fill="x", padx=16, pady=(3, 10))
+        self.subject_entry.bind("<Return>", self.start_with_subject)
         ui.label(session, "Pomodoro cycle", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=16)
         segments = ctk.CTkFrame(session, fg_color="transparent")
         segments.pack(fill="x", padx=14, pady=(4, 0))
@@ -255,6 +259,10 @@ class FocusTimeApp:
         action()
         self.refresh()
 
+    def start_with_subject(self, event):
+        if self.cycle.phase == "ready":
+            self.start()
+
     def start(self):
         self.feedback = ""
         try:
@@ -294,7 +302,9 @@ class FocusTimeApp:
             self.countdown.configure(text=display,
                                      font=("Consolas", max(15, min(49, 260 // len(display))), "bold"))
         self.progress.show(1 - remaining / timer.duration_seconds)
-        self.mode_label.configure(text=self.cycle.mode_label)
+        mode = self.cycle.mode_label
+        if mode != self.mode_label.cget("text"):
+            self.mode_label.configure(text=mode)
         completed = self.cycle.completed_in_cycle
         if completed != self.last_count:
             self.cycle_label.configure(text=f"{completed} of 4 study sessions complete")
@@ -321,8 +331,15 @@ class FocusTimeApp:
             target_state = "normal" if enabled else "disabled"
             if widget.cget("state") != target_state:
                 widget.configure(state=target_state)
-                if widget in (self.start_button, self.apply_button):
-                    widget.configure(fg_color=ui.ACCENT if enabled else ui.FIELD)
+                if widget in (self.start_button, self.pause_button,
+                              self.resume_button, self.apply_button):
+                    widget.configure(fg_color=ui.ACCENT if enabled else ui.FIELD,
+                                     hover_color=ui.ACCENT_HOVER if enabled else ui.SELECTED,
+                                     text_color=ui.ON_ACCENT if enabled else ui.TEXT)
+        if self.skip_button.winfo_manager() and not on_break:
+            self.skip_button.pack_forget()
+        elif on_break and not self.skip_button.winfo_manager():
+            self.skip_button.pack(before=self.status, pady=(0, 4))
         self.settings_status.configure(
             text=self.settings_feedback if can_edit_durations
             else "Durations can be changed before the next countdown."

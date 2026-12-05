@@ -2,7 +2,11 @@
 
 A beginner-friendly Pomodoro study timer written in Python. You study in focused blocks with short breaks between them, and take a longer break after every four finished study sessions.
 
-FocusTime has a Tkinter desktop interface for study sessions and breaks.
+FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It keeps your timer settings and study history on your computer.
+
+![Dark FocusTime dashboard with the circular timer and daily goal card](docs/screenshots/dashboard-dark.png)
+
+The screenshots show the running Windows app with sample records created for the visual review. See the [daily chart](docs/screenshots/analytics-daily-dark.png), [monthly chart](docs/screenshots/analytics-monthly-dark.png), [session history](docs/screenshots/history-dark.png), and [light theme settings](docs/screenshots/settings-light.png).
 
 ## What it does
 
@@ -12,11 +16,13 @@ FocusTime has a Tkinter desktop interface for study sessions and breaks.
 - Asks for the subject you are studying before a session can start.
 - Accepts custom durations in whole minutes, and rejects zero, negative numbers, decimals and words.
 - Keeps time with the computer's clock, so the countdown stays accurate even when it is not checked every second.
-- Saves completed study sessions to JSON and shows study time and completed-session totals in the Analytics tab.
+- Tracks daily goal progress and shows completed sessions and study time in the dashboard.
+- Charts daily and monthly study time and compares subjects in a selected period.
+- Saves completed study sessions, custom durations, the daily goal, and your preferred theme locally.
 
 ## Requirements
 
-Python 3.12 or newer with Tkinter enabled. Install the desktop dependencies into a local virtual environment.
+Python 3.12 or newer with Tkinter enabled. This release was tested on Windows with Python 3.14.10.
 
 ## Run FocusTime
 
@@ -28,23 +34,27 @@ python -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ```
 
-Enter a subject and select **Start**. To change a duration, enter whole minutes and select **Apply** before starting the countdown. When a study session finishes, choose **Start break** or **Skip break**. The cycle counter returns to zero after you finish or skip the long break.
+Enter a subject and select **Start**. When a study session finishes, choose **Start break** or **Skip break**. The cycle counter returns to zero after you finish or skip the long break.
+
+Open **Settings** to change the three durations, set your daily goal in whole minutes, or switch the dark and light themes. Apply duration changes before starting the next countdown.
 
 ## Study analytics
 
-Open **Analytics** to see minutes studied over the last seven days and six calendar months, including the current day and month. Pick a subject to filter the charts and summary or use **All subjects** to see everything. The comparison table ranks subjects by all-time study minutes. The session count is all-time for the selected subject.
+Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move one day or month at a time, or enter a date and select **Go**. The trend ends at the selected day or month and covers up to seven days or six months. The summary and subject breakdown cover the selected day or calendar month. The subject filter applies to both charts and the summary. Hover over a bar to see its value.
 
-Only completed study countdowns are saved. Pauses, breaks, and reset countdowns add no study minutes. FocusTime assigns each record to the local date on which it detects completion and stores one JSON file per session in `~/.focustime/history`. Keep that folder to retain your history when moving to another computer.
+**History** lists the latest 50 completed sessions and shows the total time across all saved sessions. FocusTime assigns each record to the local date on which it detects completion. Pauses, breaks, and reset countdowns add no study minutes.
+
+FocusTime stores one JSON file per completed session in `~/.focustime/history` and saves settings in `~/.focustime/preferences.json`. Keep the `.focustime` folder to retain both when moving to another computer.
 
 ## Run the tests
 
 Open a terminal in the project folder and run:
 
-```bash
-python -m unittest discover -s tests -v
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-On macOS and Linux, use `python3` if that is how you start Python. The tests use a fake clock so they can advance sessions without waiting for the full countdown. The GUI tests need a Tk display and skip if they cannot open a window.
+On macOS or Linux, use `.venv/bin/python` after creating the environment with `python3 -m venv .venv`. The tests use a fake clock so they can advance sessions without waiting for the full countdown. The GUI tests need a Tk display and skip if they cannot open a window.
 
 ## Try it from Python
 
@@ -81,7 +91,10 @@ Call `cycle.display()` again while a session is running to see the time go down.
 | `timer.py` | `StudyTimer`: one countdown with start, pause, resume and reset. `format_mmss` shows seconds as MM:SS. |
 | `pomodoro.py` | `PomodoroCycle`: the study and break rules. `parse_minutes` checks the durations a student enters. |
 | `history.py` | Saves and reloads completed study sessions as JSON. |
-| `analytics.py` | Groups sessions by date and subject and displays charts and totals. |
+| `preferences.py` | Loads saved durations, goal, and theme. |
+| `ui.py` | Defines the themes, shared widgets, and countdown ring. |
+| `study_views.py` | Displays the daily goal and recent session history. |
+| `analytics.py` | Groups sessions by date and subject and embeds Matplotlib charts. |
 | `tests/` | Countdown, Pomodoro, analytics and Tkinter tests written with `unittest`. |
 
 ## Python concepts used

@@ -1,8 +1,10 @@
 """FocusTime's shared colours and desktop widgets."""
 
+from math import cos, radians, sin
 import tkinter as tk
 
 import customtkinter as ctk
+from PIL import Image, ImageDraw, ImageTk
 
 
 # CustomTkinter colour pairs are ordered (light, dark).
@@ -24,6 +26,17 @@ def colour(pair):
     return pair[0 if ctk.get_appearance_mode() == "Light" else 1]
 
 
+def size_window(root):
+    """Choose a startup size that leaves room for the title bar and taskbar."""
+    scale = ctk.ScalingTracker.get_window_scaling(root)
+    available_width = int((root.winfo_screenwidth() - 32) / scale)
+    available_height = int((root.winfo_screenheight() - 96) / scale)
+    root.minsize(790, min(460, max(330, available_height)))
+    width = max(790, min(1060, available_width))
+    height = max(330, min(700, available_height))
+    root.geometry(f"{width}x{height}")
+
+
 def label(parent, text="", size=14, bold=False, colour_pair=TEXT, **kwargs):
     return ctk.CTkLabel(parent, text=text, text_color=colour_pair,
                         font=("Segoe UI", size, "bold" if bold else "normal"), **kwargs)
@@ -35,7 +48,7 @@ def card(parent, **kwargs):
 
 
 def button(parent, text, command, primary=False, **kwargs):
-    return ctk.CTkButton(
+    control = ctk.CTkButton(
         parent, text=text, command=command, height=37, corner_radius=8,
         fg_color=ACCENT if primary else FIELD,
         hover_color=ACCENT_HOVER if primary else SELECTED,
@@ -43,6 +56,47 @@ def button(parent, text, command, primary=False, **kwargs):
         border_width=0 if primary else 1, border_color=BORDER,
         font=("Segoe UI", 13, "bold"), **kwargs,
     )
+    keyboard_button(control)
+    return control
+
+
+def keyboard_button(control):
+    """Add keyboard activation and a visible focus border to a CTk button."""
+    tk.Frame.configure(control, takefocus=True)
+    border_width = control.cget("border_width")
+    border_colour = control.cget("border_color")
+
+    def activate(event):
+        control.invoke()
+        return "break"
+
+    tk.Misc.bind(control, "<Return>", activate)
+    tk.Misc.bind(control, "<space>", activate)
+    tk.Misc.bind(control, "<FocusIn>",
+                 lambda event: control.configure(border_width=2, border_color=ACCENT))
+    tk.Misc.bind(control, "<FocusOut>",
+                 lambda event: control.configure(border_width=border_width, border_color=border_colour))
+
+
+def navigation_icon(page):
+    """Small line icons with separate light and dark colours."""
+    icons = {
+        "Dashboard": [[(5, 17), (18, 5), (31, 17)],
+                      [(9, 15), (9, 29), (15, 29), (15, 21), (21, 21), (21, 29), (27, 29), (27, 15)]],
+        "Analytics": [[(6, 7), (6, 29), (31, 29)], [(12, 23), (18, 16), (23, 19), (29, 10)]],
+        "History": [[(9, 6), (27, 6), (27, 30), (9, 30), (9, 6)],
+                    [(13, 13), (23, 13)], [(13, 18), (23, 18)], [(13, 23), (20, 23)]],
+        "Settings": [[(6, 10), (30, 10)], [(6, 18), (30, 18)], [(6, 26), (30, 26)],
+                     [(14, 7), (14, 13)], [(22, 15), (22, 21)], [(12, 23), (12, 29)]],
+    }
+    variants = []
+    for ink in MUTED:
+        image = Image.new("RGBA", (36, 36))
+        strokes = ImageDraw.Draw(image)
+        for line in icons[page]:
+            strokes.line(line, fill=ink, width=3, joint="curve")
+        variants.append(image)
+    return ctk.CTkImage(light_image=variants[0], dark_image=variants[1], size=(17, 17))
 
 
 def entry(parent, **kwargs):
@@ -77,20 +131,35 @@ class TimerRing(tk.Canvas):
         self.configure(background=colour(SURFACE))
         self.delete("all")
         width, height = self.winfo_width(), self.winfo_height()
-        radius = min(width, height) * 0.43
+        side = min(width, height)
+        if side < 10:
+            return
         x, y = width / 2, height / 2
-        stroke = max(4, round(radius * 0.08))
-        bounds = (x - radius, y - radius, x + radius, y + radius)
-        self.create_oval(*bounds, outline=colour(BORDER), width=stroke)
+        # Drawing at 3x and shrinking smooths the diagonal edges of the ring.
+        size = side * 3
+        center = size / 2
+        radius = size * 0.43
+        stroke = round(radius * 0.08)
+        image = Image.new("RGB", (size, size), colour(SURFACE))
+        pen = ImageDraw.Draw(image)
+        bounds = (center - radius, center - radius, center + radius, center + radius)
+        pen.ellipse(bounds, outline=colour(BORDER), width=stroke)
+        accent = colour(ACCENT)
         if self.fraction == 1:
-            self.create_oval(*bounds, outline=colour(ACCENT), width=stroke)
+            pen.ellipse(bounds, outline=accent, width=stroke)
         elif self.fraction > 0:
-            self.create_arc(*bounds, start=90, extent=-360 * self.fraction,
-                            style="arc", outline=colour(ACCENT), width=stroke)
-
-        # The separate inner border preserves a clean outline in both themes.
-        inset = stroke + 3
-        if radius > inset:
-            self.create_oval(x - radius + inset, y - radius + inset,
-                             x + radius - inset, y + radius - inset,
-                             outline=colour(BORDER), width=1)
+            end = -90 + 360 * self.fraction
+            pen.arc(bounds, -90, end, fill=accent, width=stroke)
+            cap = stroke / 2
+            for angle in (-90, end):
+                dx = (radius - cap) * cos(radians(angle))
+                dy = (radius - cap) * sin(radians(angle))
+                pen.ellipse((center + dx - cap, center + dy - cap,
+                             center + dx + cap, center + dy + cap), fill=accent)
+        inside = radius - stroke - 16
+        if inside > 0:
+            pen.ellipse((center - inside, center - inside, center + inside, center + inside),
+                        outline=colour(BORDER), width=3)
+        self.ring_image = ImageTk.PhotoImage(image.resize((side, side), Image.Resampling.LANCZOS),
+                                             master=self)
+        self.create_image(x, y, image=self.ring_image)

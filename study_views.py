@@ -60,7 +60,8 @@ class HistoryView:
     def show(self, sessions, has_error):
         self.total.configure(text="Unavailable" if has_error else
                              format_minutes(sum(session.minutes for session in sessions)))
-        self.count.configure(text=f"{len(sessions)} completed sessions across all subjects")
+        self.count.configure(text="" if has_error else
+                             f"{len(sessions)} completed sessions across all subjects")
         for widget in self.rows:
             widget.destroy()
         self.rows.clear()

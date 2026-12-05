@@ -46,6 +46,17 @@ Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move o
 
 FocusTime stores one JSON file per completed session in `~/.focustime/history` and saves settings in `~/.focustime/preferences.json`. Keep the `.focustime` folder to retain both when moving to another computer.
 
+## Ask Codex about your study time
+
+The local **FocusTime** plugin answers questions using the same completed sessions as the desktop dashboard. From the repository folder, install it with the Codex CLI:
+
+```powershell
+codex plugin marketplace add .
+codex plugin add focustime@focustime-local
+```
+
+In a new local Codex chat, select **FocusTime** and ask “How much did I study today?” or “Which subject did I spend the most time on this month?” The plugin counts through today's local date. It reads history on your computer and returns totals to the chat, including subject names when a breakdown is requested. The desktop app can be closed while you use the plugin.
+
 ## Run the tests
 
 Open a terminal in the project folder and run:

@@ -2,7 +2,7 @@
 
 A beginner-friendly Pomodoro study timer written in Python. You study in focused blocks with short breaks between them, and take a longer break after every four finished study sessions.
 
-**Status:** the timer logic and its tests are finished. There is no window yet, so for now you use FocusTime from Python, as shown below.
+FocusTime has a Tkinter desktop interface for study sessions and breaks.
 
 ## What it does
 
@@ -15,17 +15,27 @@ A beginner-friendly Pomodoro study timer written in Python. You study in focused
 
 ## Requirements
 
-Python 3.12 or newer (tested on Python 3.12 and 3.14). FocusTime uses only Python's standard library, so there is nothing else to install.
+Python 3.12 or newer with Tkinter enabled. FocusTime uses only Python's standard library.
+
+## Run FocusTime
+
+Open a terminal in the project folder and run:
+
+```bash
+python main.py
+```
+
+Enter a subject and select **Start**. To change a duration, enter whole minutes and select **Apply** before starting the countdown. When a study session finishes, choose **Start break** or **Skip break**. The cycle counter returns to zero after you finish or skip the long break.
 
 ## Run the tests
 
 Open a terminal in the project folder and run:
 
 ```bash
-python -m unittest
+python -m unittest discover -s tests -v
 ```
 
-On macOS and Linux, use `python3` instead of `python`. All 42 tests should pass. They use a fake clock, so they finish instantly instead of waiting in real time.
+On macOS and Linux, use `python3` if that is how you start Python. The tests use a fake clock so they can advance sessions without waiting for the full countdown. The GUI tests need a Tk display and skip if they cannot open a window.
 
 ## Try it from Python
 
@@ -58,9 +68,10 @@ Call `cycle.display()` again while a session is running to see the time go down.
 
 | File | What it does |
 |---|---|
+| `main.py` | Creates the Tkinter window, connects buttons to the cycle and schedules display updates. |
 | `timer.py` | `StudyTimer`: one countdown with start, pause, resume and reset. `format_mmss` shows seconds as MM:SS. |
 | `pomodoro.py` | `PomodoroCycle`: the study and break rules. `parse_minutes` checks the durations a student enters. |
-| `tests/` | Tests for both files, written with `unittest`. |
+| `tests/` | Countdown, Pomodoro and Tkinter tests written with `unittest`. |
 
 ## Python concepts used
 
@@ -70,9 +81,9 @@ Call `cycle.display()` again while a session is running to see the time go down.
 - **Testing with a fake clock:** the timer accepts a `clock` function, so the tests can move time forward by hand.
 - **f-strings** for building messages such as `f"Studying {self.subject}."`.
 
-## Not built yet
+## Planned features
 
-- A window to show the timer and its buttons.
+- JSON study history, completed session records and daily productivity statistics.
 
 ## License
 

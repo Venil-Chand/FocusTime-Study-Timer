@@ -1,134 +1,203 @@
-"""Tkinter interface for the FocusTime study timer."""
+﻿"""Connect the FocusTime desktop views to the study and break countdown."""
 
 from datetime import date
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 from uuid import uuid4
+
+import customtkinter as ctk
 
 from analytics import AnalyticsView
 from history import StudyHistory, StudySession
 from pomodoro import PomodoroCycle
 from timer import format_mmss
+import ui
 
 
 class FocusTimeApp:
     def __init__(self, root, cycle=None, history=None):
         self.root = root
         self.cycle = PomodoroCycle() if cycle is None else cycle
-        self.feedback = ""
-        self.last_phase = self.cycle.phase
         self.history = history
+        self.feedback = ""
+        self.settings_feedback = ""
+        self.last_phase = self.cycle.phase
         self.pending_sessions = {}
         if history is not None:
             self.cycle.on_study_completed = self.record_session
 
+        ctk.set_appearance_mode("Dark")
         root.title("FocusTime")
-        root.minsize(710, 580)
-        root.configure(background="#f0f4f8")
+        root.configure(fg_color=ui.BACKGROUND)
+        root.minsize(790, 460)
+        root.geometry("1060x700")
         root.protocol("WM_DELETE_WINDOW", self.close)
-
-        style = ttk.Style(root)
-        style.theme_use("clam")
-        style.configure("TFrame", background="#f0f4f8")
-        style.configure("TLabel", background="#f0f4f8", foreground="#182b42",
-                        font=("Segoe UI", 11))
-        style.configure("Card.TFrame", background="#ffffff")
-        style.configure("Card.TLabel", background="#ffffff", foreground="#182b42")
-        style.configure("Clock.TLabel", background="#ffffff", foreground="#102a43",
-                        font=("Consolas", 58, "bold"))
-        style.configure("Section.TLabel", background="#ffffff", foreground="#182b42",
-                        font=("Segoe UI", 13, "bold"))
-        style.configure("TNotebook", background="#f0f4f8", borderwidth=0)
-        style.configure("TNotebook.Tab", padding=(16, 8), font=("Segoe UI", 10, "bold"))
-        style.map("TNotebook.Tab", background=[("selected", "#ffffff")])
-        style.configure("TButton", font=("Segoe UI", 10), padding=(10, 6))
-        style.configure("Start.TButton", background="#175578", foreground="white")
-        style.map("Start.TButton", background=[("disabled", "#d4dce6"),
-                                               ("active", "#104262")],
-                  foreground=[("disabled", "#49596b")])
-        style.configure("Horizontal.TProgressbar", background="#217399",
-                        troughcolor="#d4dce6")
-        header = ttk.Frame(root, padding=(24, 14))
-        header.pack(fill="x")
-        ttk.Label(header, text="FocusTime", font=("Segoe UI", 24, "bold")).pack(anchor="w")
-        notebook = ttk.Notebook(root)
-        notebook.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-        panel = ttk.Frame(notebook, padding=(0, 14, 0, 0))
-        notebook.add(panel, text="Timer")
+        root.grid_columnconfigure(1, weight=1)
+        root.grid_rowconfigure(0, weight=1)
+        self.subject = tk.StringVar(root, value=self.cycle.subject)
+        self.build_navigation()
+        self.build_dashboard()
         self.analytics = None
         if history is not None:
-            self.analytics = AnalyticsView(notebook, history)
-            notebook.add(self.analytics, text="Analytics")
-        panel.columnconfigure(0, weight=1)
-        panel.rowconfigure(0, weight=1)
-        timer_card = ttk.Frame(panel, padding=(20, 18), style="Card.TFrame")
-        timer_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-        settings = ttk.Frame(panel, padding=(16, 18), style="Card.TFrame")
-        settings.grid(row=0, column=1, sticky="nsew")
-
-        ttk.Label(settings, text="Session settings", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(settings, text="Subject", style="Card.TLabel").pack(anchor="w", pady=(12, 2))
-        self.subject = tk.StringVar(root, value=self.cycle.subject)
-        self.subject_entry = ttk.Entry(settings, textvariable=self.subject, width=23)
-        self.subject_entry.pack(fill="x")
-
-        self.mode_label = ttk.Label(timer_card, style="Section.TLabel")
-        self.mode_label.pack()
-        self.countdown = ttk.Label(timer_card, style="Clock.TLabel")
-        self.countdown.pack()
-        self.progress = ttk.Progressbar(timer_card, mode="determinate")
-        self.progress.pack(fill="x", pady=(2, 8))
-        self.cycle_label = ttk.Label(timer_card, style="Card.TLabel")
-        self.cycle_label.pack()
-
-        controls = ttk.Frame(timer_card, style="Card.TFrame")
-        controls.pack(pady=(18, 6))
-        self.start_button = ttk.Button(controls, style="Start.TButton",
-                                       command=self.start)
-        self.start_button.pack(side="left", padx=3)
-        self.pause_button = self.add_button(controls, "Pause", self.cycle.pause)
-        self.resume_button = self.add_button(controls, "Resume", self.cycle.resume)
-        self.reset_button = self.add_button(controls, "Reset", self.cycle.reset)
-        self.skip_button = ttk.Button(
-            timer_card, text="Skip break",
-            command=lambda: self.run_action(self.cycle.skip_break),
-        )
-        self.skip_button.pack()
-
-        self.status = ttk.Label(timer_card, wraplength=325, justify="left", style="Card.TLabel")
-        self.status.pack(fill="x", pady=(18, 0))
-
-        ttk.Label(settings, text="Durations in minutes", style="Card.TLabel").pack(
-            anchor="w", pady=(18, 4)
-        )
-        duration_fields = ttk.Frame(settings, style="Card.TFrame")
-        duration_fields.pack(fill="x")
-        self.duration_entries = []
-        durations = (
-            ("Study", self.cycle.study_minutes),
-            ("Short break", self.cycle.short_break_minutes),
-            ("Long break", self.cycle.long_break_minutes),
-        )
-        for row, (label, minutes) in enumerate(durations):
-            ttk.Label(duration_fields, text=label, style="Card.TLabel").grid(
-                row=row, column=0, sticky="w", padx=(0, 8), pady=3
-            )
-            entry = ttk.Entry(duration_fields, width=6)
-            entry.insert(0, str(minutes))
-            entry.grid(row=row, column=1, sticky="w", pady=3)
-            self.duration_entries.append(entry)
-        self.apply_button = ttk.Button(settings, text="Apply", command=self.apply_durations)
-        self.apply_button.pack(fill="x", pady=(10, 0))
-        self.retry_button = ttk.Button(timer_card, text="Retry history", command=self.retry_history)
-
-        self.subject_entry.focus_set()
+            page = self.add_page("Analytics")
+            self.analytics = AnalyticsView(page, history)
+            self.analytics.pack(fill="both", expand=True)
+        self.build_settings()
+        self.show_page("Dashboard")
         self.tick()
 
-    def add_button(self, parent, label, action):
-        button = ttk.Button(parent, text=label, command=lambda: self.run_action(action))
-        button.pack(side="left", padx=3)
-        return button
+    def build_navigation(self):
+        self.sidebar = ctk.CTkFrame(self.root, fg_color=ui.SIDEBAR, corner_radius=0)
+        self.sidebar.grid(row=0, column=0, sticky="ns")
+        self.sidebar.grid_columnconfigure(0, weight=1, minsize=160)
+        brand = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        brand.grid(row=0, column=0, sticky="ew", padx=16, pady=(24, 32))
+        mark = ui.label(brand, "FT", 12, True, ui.ON_ACCENT, width=30, height=30,
+                        fg_color=ui.ACCENT, corner_radius=8)
+        mark.pack(side="left", padx=(0, 8))
+        ui.label(brand, "FocusTime", 18, True).pack(side="left")
+
+        self.workspace = ctk.CTkFrame(self.root, fg_color="transparent")
+        self.workspace.grid(row=0, column=1, sticky="nsew", padx=(22, 20), pady=(20, 15))
+        self.workspace.grid_columnconfigure(0, weight=1)
+        self.workspace.grid_rowconfigure(1, weight=1)
+        self.heading = ui.label(self.workspace, size=30, bold=True)
+        self.heading.grid(row=0, column=0, sticky="w", padx=3, pady=(0, 14))
+        self.pages = {}
+        self.nav_buttons = {}
+
+    def add_page(self, name):
+        page = ctk.CTkFrame(self.workspace, fg_color="transparent")
+        self.pages[name] = page
+        nav = ctk.CTkButton(
+            self.sidebar, text=name, anchor="w", height=39, corner_radius=8,
+            font=("Segoe UI", 14, "bold"), text_color=ui.MUTED,
+            fg_color="transparent", hover_color=ui.FIELD,
+            command=lambda: self.show_page(name),
+        )
+        nav.grid(row=len(self.pages), column=0, sticky="ew", padx=12, pady=3)
+        self.nav_buttons[name] = nav
+        return page
+
+    def show_page(self, name):
+        for key, page in self.pages.items():
+            nav = self.nav_buttons[key]
+            if key == name:
+                page.grid(row=1, column=0, sticky="nsew")
+                nav.configure(fg_color=ui.SELECTED, text_color=ui.ACCENT)
+            else:
+                page.grid_remove()
+                nav.configure(fg_color="transparent", text_color=ui.MUTED)
+        self.heading.configure(text=name)
+
+    def scroll_page(self, name):
+        page = self.add_page(name)
+        content = ctk.CTkScrollableFrame(page, fg_color="transparent",
+                                        scrollbar_button_color=ui.BORDER,
+                                        scrollbar_button_hover_color=ui.MUTED)
+        content.pack(fill="both", expand=True)
+        return content
+
+    def build_dashboard(self):
+        content = self.scroll_page("Dashboard")
+        content.grid_columnconfigure(0, weight=3, minsize=326)
+        content.grid_columnconfigure(1, weight=2, minsize=216)
+        timer_card = ui.card(content)
+        timer_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12), pady=(0, 6))
+        right = ctk.CTkFrame(content, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="nsew", pady=(0, 6))
+
+        ui.label(timer_card, "Focus timer", 17, True).pack(anchor="w", padx=18, pady=(13, 0))
+        face = ctk.CTkFrame(timer_card, height=255, fg_color="transparent")
+        face.pack(fill="x", padx=10)
+        self.progress = ui.TimerRing(face)
+        self.progress.place(relwidth=1, relheight=1)
+        self.mode_label = ui.label(face, size=13, bold=True, colour_pair=ui.ACCENT,
+                                   fg_color=ui.SURFACE)
+        self.mode_label.place(relx=0.5, rely=0.37, anchor="center")
+        self.countdown = ctk.CTkLabel(face, font=("Consolas", 49, "bold"),
+                                      text_color=ui.TEXT, fg_color=ui.SURFACE)
+        self.countdown.place(relx=0.5, rely=0.54, anchor="center")
+
+        controls = ctk.CTkFrame(timer_card, fg_color="transparent")
+        controls.pack(fill="x", padx=12, pady=(0, 7))
+        actions = (
+            ("Start", self.start),
+            ("Pause", lambda: self.run_action(self.cycle.pause)),
+            ("Resume", lambda: self.run_action(self.cycle.resume)),
+            ("Reset", lambda: self.run_action(self.cycle.reset)),
+        )
+        controls.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="timer")
+        buttons = []
+        for column, (caption, command) in enumerate(actions):
+            control = ui.button(controls, caption, command, primary=column == 0, width=62)
+            control.grid(row=0, column=column, sticky="ew", padx=3)
+            buttons.append(control)
+        self.start_button, self.pause_button, self.resume_button, self.reset_button = buttons
+        self.skip_button = ui.button(timer_card, "Skip break",
+                                     lambda: self.run_action(self.cycle.skip_break), width=108)
+        self.skip_button.pack(pady=(0, 4))
+        self.status = ui.label(timer_card, size=13, colour_pair=ui.MUTED,
+                               wraplength=285, justify="center", height=42)
+        self.status.pack(fill="x", padx=12, pady=(1, 9))
+        self.retry_button = ui.button(timer_card, "Retry history", self.retry_history)
+
+        session = ui.card(right)
+        session.pack(fill="x")
+        ui.label(session, "Current session", 17, True).pack(anchor="w", padx=16, pady=(13, 7))
+        ui.label(session, "Subject", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=16)
+        self.subject_entry = ui.entry(session, textvariable=self.subject,
+                                      placeholder_text="e.g. Computer Science")
+        self.subject_entry.pack(fill="x", padx=16, pady=(3, 10))
+        ui.label(session, "Pomodoro cycle", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=16)
+        segments = ctk.CTkFrame(session, fg_color="transparent")
+        segments.pack(fill="x", padx=14, pady=(4, 0))
+        self.segments = []
+        for index in range(4):
+            segments.grid_columnconfigure(index, weight=1)
+            block = ctk.CTkFrame(segments, height=7, corner_radius=3, fg_color=ui.BORDER)
+            block.grid(row=0, column=index, sticky="ew", padx=2)
+            self.segments.append(block)
+        self.cycle_label = ui.label(session, size=12, colour_pair=ui.MUTED)
+        self.cycle_label.pack(anchor="w", padx=16, pady=(2, 12))
+        self.last_count = None
+
+    def build_settings(self):
+        content = self.scroll_page("Settings")
+        settings = ui.card(content)
+        settings.pack(fill="x", pady=(0, 12))
+        ui.label(settings, "Session durations", 17, True).pack(anchor="w", padx=19, pady=(14, 8))
+        fields = ctk.CTkFrame(settings, fg_color="transparent")
+        fields.pack(fill="x", padx=19)
+        self.duration_entries = []
+        durations = (
+            ("Study minutes", self.cycle.study_minutes),
+            ("Short break minutes", self.cycle.short_break_minutes),
+            ("Long break minutes", self.cycle.long_break_minutes),
+        )
+        for row, (caption, minutes) in enumerate(durations):
+            ui.label(fields, caption).grid(row=row, column=0, sticky="w", padx=(0, 16), pady=4)
+            field = ui.entry(fields, width=96)
+            field.insert(0, str(minutes))
+            field.grid(row=row, column=1, sticky="w", pady=4)
+            self.duration_entries.append(field)
+        self.apply_button = ui.button(settings, "Apply durations", self.apply_durations,
+                                      primary=True)
+        self.apply_button.pack(anchor="w", padx=19, pady=(12, 3))
+        self.settings_status = ui.label(settings, size=13, colour_pair=ui.MUTED,
+                                        wraplength=470, justify="left", height=32)
+        self.settings_status.pack(anchor="w", padx=19, pady=(0, 10))
+
+        appearance = ui.card(content)
+        appearance.pack(fill="x", pady=(0, 6))
+        ui.label(appearance, "Appearance", 17, True).pack(anchor="w", padx=19, pady=(14, 4))
+        self.theme_menu = ui.dropdown(appearance, ["Dark", "Light"], self.set_theme, width=145)
+        self.theme_menu.pack(anchor="w", padx=19, pady=(4, 16))
+
+    def set_theme(self, theme):
+        ctk.set_appearance_mode(theme)
+        self.progress.draw()
 
     def run_action(self, action):
         self.feedback = ""
@@ -150,11 +219,11 @@ class FocusTimeApp:
 
     def apply_durations(self):
         try:
-            self.cycle.set_durations(*(entry.get() for entry in self.duration_entries))
+            self.cycle.set_durations(*(field.get() for field in self.duration_entries))
         except ValueError as error:
-            self.feedback = str(error)
+            self.settings_feedback = str(error)
         else:
-            self.feedback = "Durations saved."
+            self.settings_feedback = "Durations applied."
         self.refresh()
 
     def refresh(self):
@@ -162,30 +231,47 @@ class FocusTimeApp:
         state = self.cycle.timer_state
         timer = self.cycle.timer
         remaining = timer.seconds_left()
-        self.countdown.configure(text=format_mmss(remaining))
-        self.progress.configure(maximum=timer.duration_seconds,
-                                value=timer.duration_seconds - remaining)
+        display = format_mmss(remaining)
+        if self.countdown.cget("text") != display:
+            self.countdown.configure(text=display,
+                                     font=("Consolas", max(15, min(49, 260 // len(display))), "bold"))
+        self.progress.show(1 - remaining / timer.duration_seconds)
         self.mode_label.configure(text=self.cycle.mode_label)
-        self.cycle_label.configure(
-            text=f"{self.cycle.completed_in_cycle} of 4 study sessions complete"
+        completed = self.cycle.completed_in_cycle
+        if completed != self.last_count:
+            self.cycle_label.configure(text=f"{completed} of 4 study sessions complete")
+            for index, block in enumerate(self.segments):
+                block.configure(fg_color=ui.ACCENT if index < completed else ui.BORDER)
+            self.last_count = completed
+
+        on_break = phase in ("break_suggested", "on_break")
+        start_text = "Start break" if on_break else "Start"
+        if self.start_button.cget("text") != start_text:
+            self.start_button.configure(text=start_text)
+        can_edit_durations = phase in ("ready", "break_suggested")
+        availability = (
+            (self.start_button, state == "ready"),
+            (self.pause_button, state == "running"),
+            (self.resume_button, state == "paused"),
+            (self.reset_button, state in ("running", "paused")),
+            (self.skip_button, on_break),
+            (self.subject_entry, phase == "ready"),
+            (self.apply_button, can_edit_durations),
+            *((field, can_edit_durations) for field in self.duration_entries),
+        )
+        for widget, enabled in availability:
+            target_state = "normal" if enabled else "disabled"
+            if widget.cget("state") != target_state:
+                widget.configure(state=target_state)
+                if widget in (self.start_button, self.apply_button):
+                    widget.configure(fg_color=ui.ACCENT if enabled else ui.FIELD)
+        self.settings_status.configure(
+            text=self.settings_feedback if can_edit_durations
+            else "Durations can be changed before the next countdown."
         )
 
-        self.start_button.configure(text="Start break" if phase in
-                                    ("break_suggested", "on_break") else "Start")
-        self.start_button.state(["!disabled" if state == "ready" else "disabled"])
-        self.pause_button.state(["!disabled" if state == "running" else "disabled"])
-        self.resume_button.state(["!disabled" if state == "paused" else "disabled"])
-        self.reset_button.state(["!disabled" if state in ("running", "paused") else "disabled"])
-        self.skip_button.state(["!disabled" if phase in
-                                ("break_suggested", "on_break") else "disabled"])
-        self.subject_entry.state(["!disabled" if phase == "ready" else "disabled"])
-
-        can_edit_durations = phase in ("ready", "break_suggested")
-        for widget in [*self.duration_entries, self.apply_button]:
-            widget.state(["!disabled" if can_edit_durations else "disabled"])
-
         if self.last_phase == "on_break" and phase == "ready" and not self.feedback:
-            self.feedback = "Back to study. Start when you’re ready."
+            self.feedback = "Break complete. Start studying when you’re ready."
         self.last_phase = phase
         message = self.cycle.status_message
         if phase == "on_break" and state == "paused":
@@ -204,7 +290,7 @@ class FocusTimeApp:
                 self.history.save(session_id, session)
             except OSError:
                 self.feedback = "Study history could not be saved. Select Retry history."
-                self.retry_button.pack(fill="x", pady=(6, 0))
+                self.retry_button.pack(padx=16, pady=(0, 12))
                 return False
             del self.pending_sessions[session_id]
         self.retry_button.pack_forget()
@@ -217,29 +303,32 @@ class FocusTimeApp:
         self.refresh()
 
     def tick(self):
-        """Refresh the display and schedule a single successor callback."""
+        """Refresh the timer and schedule one callback for its next refresh."""
         self.refresh()
         if self.analytics is not None and self.analytics.loaded_on != date.today():
             self.analytics.reload()
         self.update_id = self.root.after(100, self.tick)
 
     def close(self):
-        if self.update_id is not None:
-            # Check the clock once more before closing, in case a study just ended.
-            self.refresh()
-            if self.pending_sessions and not self.save_pending_sessions():
-                self.refresh()
-                if not messagebox.askyesno("Unsaved study history",
-                                           "Close with unsaved study history?",
-                                           parent=self.root):
-                    return
-            self.root.after_cancel(self.update_id)
-            self.update_id = None
-            self.root.destroy()
+        if self.update_id is None:
+            return
+        # Check for a study that ended since the previous refresh.
+        self.refresh()
+        if self.pending_sessions and not self.save_pending_sessions():
+            if not messagebox.askyesno("Unsaved study history",
+                                       "Close with unsaved study history?",
+                                       parent=self.root):
+                return
+        self.root.after_cancel(self.update_id)
+        self.update_id = None
+        # CustomTkinter also schedules DPI and appearance callbacks on this window.
+        for callback in self.root.tk.call("after", "info"):
+            self.root.after_cancel(callback)
+        self.root.destroy()
 
 
 def main():
-    root = tk.Tk()
+    root = ctk.CTk()
     FocusTimeApp(root, history=StudyHistory(Path.home() / ".focustime" / "history"))
     root.mainloop()
 

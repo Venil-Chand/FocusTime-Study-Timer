@@ -16,14 +16,16 @@ FocusTime has a Tkinter desktop interface for study sessions and breaks.
 
 ## Requirements
 
-Python 3.12 or newer with Tkinter enabled. FocusTime uses only Python's standard library.
+Python 3.12 or newer with Tkinter enabled. Install the desktop dependencies into a local virtual environment.
 
 ## Run FocusTime
 
 Open a terminal in the project folder and run:
 
-```bash
-python main.py
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
 ```
 
 Enter a subject and select **Start**. To change a duration, enter whole minutes and select **Apply** before starting the countdown. When a study session finishes, choose **Start break** or **Skip break**. The cycle counter returns to zero after you finish or skip the long break.

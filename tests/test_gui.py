@@ -5,6 +5,8 @@ from tempfile import TemporaryDirectory
 import tkinter as tk
 import unittest
 
+import customtkinter as ctk
+
 from history import StudyHistory, StudySession
 from main import FocusTimeApp
 from pomodoro import PomodoroCycle
@@ -14,7 +16,7 @@ from tests.test_pomodoro import FakeClock
 class TestFocusTimeApp(unittest.TestCase):
     def setUp(self):
         try:
-            self.root = tk.Tk()
+            self.root = ctk.CTk()
         except tk.TclError as error:
             self.skipTest(f"Tk window unavailable: {error}")
         self.root.withdraw()
@@ -35,29 +37,31 @@ class TestFocusTimeApp(unittest.TestCase):
     def test_study_controls_and_single_scheduled_callback(self):
         app = self.app
         self.assertEqual(app.countdown.cget("text"), "01:00")
-        self.assertTrue(app.pause_button.instate(["disabled"]))
-        self.assertTrue(app.resume_button.instate(["disabled"]))
+        self.assertEqual(app.pause_button.cget("state"), "disabled")
+        self.assertEqual(app.resume_button.cget("state"), "disabled")
         app.start_button.invoke()
         self.assertEqual(app.status.cget("text"), "Enter a subject name.")
         app.subject.set("Python")
         scheduled = app.update_id
+        callbacks = self.root.tk.call("after", "info")
         app.start_button.invoke()
-        self.assertTrue(app.start_button.instate(["disabled"]))
+        self.assertEqual(app.start_button.cget("state"), "disabled")
         self.clock.advance(10)
         app.start_button.invoke()
         app.pause_button.invoke()
-        self.assertTrue(app.resume_button.instate(["!disabled"]))
+        self.assertEqual(app.resume_button.cget("state"), "normal")
         self.assertEqual(app.countdown.cget("text"), "00:50")
         self.clock.advance(100)
         app.refresh()
         self.assertEqual(app.countdown.cget("text"), "00:50")
         app.resume_button.invoke()
         app.resume_button.invoke()
-        self.assertEqual(self.root.tk.call("after", "info"), (scheduled,))
+        self.assertEqual(app.update_id, scheduled)
+        self.assertEqual(self.root.tk.call("after", "info"), callbacks)
         self.clock.advance(5)
         self.wait_for_refresh()
         self.assertEqual(app.countdown.cget("text"), "00:45")
-        self.assertEqual(float(app.progress.cget("value")), 15)
+        self.assertAlmostEqual(app.progress.fraction, 0.25)
         app.reset_button.invoke()
         self.assertEqual(app.countdown.cget("text"), "01:00")
         self.assertEqual(app.cycle.completed_in_cycle, 0)
@@ -104,7 +108,7 @@ class TestFocusTimeApp(unittest.TestCase):
         entry.delete(0, "end")
         entry.insert(0, "0")
         app.apply_button.invoke()
-        self.assertIn("greater than zero", app.status.cget("text"))
+        self.assertIn("greater than zero", app.settings_status.cget("text"))
         self.assertEqual(app.countdown.cget("text"), "01:00")
         entry.delete(0, "end")
         entry.insert(0, "10")
@@ -112,7 +116,7 @@ class TestFocusTimeApp(unittest.TestCase):
         self.assertEqual(app.countdown.cget("text"), "10:00")
         app.subject.set("Maths")
         app.start_button.invoke()
-        self.assertTrue(app.apply_button.instate(["disabled"]))
+        self.assertEqual(app.apply_button.cget("state"), "disabled")
 
     def test_close_cancels_scheduled_refresh(self):
         scheduled = self.app.update_id

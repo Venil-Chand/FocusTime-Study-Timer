@@ -118,3 +118,20 @@ class TestFocusTimeApp(unittest.TestCase):
         scheduled = self.app.update_id
         self.app.close()
         self.assertNotIn(scheduled, self.root.tk.call("after", "info"))
+
+    def test_analytics_updates_after_session_and_filters_both_charts(self):
+        self.app.subject.set("Maths")
+        self.app.start_button.invoke()
+        self.clock.advance(60)
+        self.wait_for_refresh()
+        view = self.app.analytics
+        self.assertEqual(view.daily.bars[-1][1], 1)
+        self.history.save("another", StudySession("Python", 15, date.today()))
+        view.reload()
+        self.assertEqual(view.daily.bars[-1][1], 16)
+        view.filter.current(2)
+        view.filter.event_generate("<<ComboboxSelected>>")
+        self.root.update()
+        self.assertEqual(view.daily.bars[-1][1], 15)
+        self.assertEqual(view.monthly.bars[-1][1], 15)
+        self.assertEqual(len(view.comparison.get_children()), 2)

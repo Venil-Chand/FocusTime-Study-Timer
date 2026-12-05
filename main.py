@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from uuid import uuid4
 
+from analytics import AnalyticsView
 from history import StudyHistory, StudySession
 from pomodoro import PomodoroCycle
 from timer import format_mmss
@@ -43,8 +44,14 @@ class FocusTimeApp:
         style.configure("TLabelframe.Label", background="#edf2f7",
                         foreground="#182b42", font=("Segoe UI", 10, "bold"))
 
-        panel = ttk.Frame(root, padding=(28, 20))
-        panel.pack(fill="both", expand=True)
+        notebook = ttk.Notebook(root)
+        notebook.pack(fill="both", expand=True)
+        panel = ttk.Frame(notebook, padding=(28, 20))
+        notebook.add(panel, text="Timer")
+        self.analytics = None
+        if history is not None:
+            self.analytics = AnalyticsView(notebook, history)
+            notebook.add(self.analytics, text="Analytics")
         ttk.Label(panel, text="FocusTime", font=("Segoe UI", 23, "bold")).pack(anchor="w")
         ttk.Label(panel, text="Subject").pack(anchor="w", pady=(12, 2))
         self.subject = tk.StringVar(root, value=self.cycle.subject)
@@ -181,6 +188,7 @@ class FocusTimeApp:
                 return False
             del self.pending_sessions[session_id]
         self.retry_button.pack_forget()
+        self.analytics.reload()
         return True
 
     def retry_history(self):
@@ -191,6 +199,8 @@ class FocusTimeApp:
     def tick(self):
         """Refresh the display and schedule a single successor callback."""
         self.refresh()
+        if self.analytics is not None and self.analytics.loaded_on != date.today():
+            self.analytics.reload()
         self.update_id = self.root.after(100, self.tick)
 
     def close(self):

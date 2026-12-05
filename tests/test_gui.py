@@ -1,8 +1,11 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
+from datetime import date
+from tempfile import TemporaryDirectory
 import tkinter as tk
 import unittest
 
+from history import StudyHistory, StudySession
 from main import FocusTimeApp
 from pomodoro import PomodoroCycle
 from tests.test_pomodoro import FakeClock
@@ -18,7 +21,10 @@ class TestFocusTimeApp(unittest.TestCase):
         self.clock = FakeClock()
         cycle = PomodoroCycle(clock=self.clock, study_minutes=1,
                               short_break_minutes=2, long_break_minutes=3)
-        self.app = FocusTimeApp(self.root, cycle)
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.history = StudyHistory(folder.name)
+        self.app = FocusTimeApp(self.root, cycle, self.history)
         self.addCleanup(self.app.close)
 
     def wait_for_refresh(self):
@@ -55,6 +61,7 @@ class TestFocusTimeApp(unittest.TestCase):
         app.reset_button.invoke()
         self.assertEqual(app.countdown.cget("text"), "01:00")
         self.assertEqual(app.cycle.completed_in_cycle, 0)
+        self.assertEqual(self.history.load(), [])
 
     def test_scheduled_refresh_offers_breaks_and_counts_each_study_once(self):
         app = self.app
@@ -89,6 +96,7 @@ class TestFocusTimeApp(unittest.TestCase):
         self.wait_for_refresh()
         self.assertEqual(app.mode_label.cget("text"), "Study")
         self.assertEqual(app.cycle.completed_in_cycle, 0)
+        self.assertEqual(self.history.load(), [StudySession("Maths", 1, date.today())] * 4)
 
     def test_apply_validates_durations_and_updates_countdown(self):
         app = self.app

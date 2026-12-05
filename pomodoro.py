@@ -60,8 +60,10 @@ class PomodoroCycle:
         study_minutes=25,
         short_break_minutes=5,
         long_break_minutes=15,
+        on_study_completed=None,
     ):
         self._clock = clock
+        self.on_study_completed = on_study_completed
         self.study_minutes = parse_minutes(study_minutes)
         self.short_break_minutes = parse_minutes(short_break_minutes)
         self.long_break_minutes = parse_minutes(long_break_minutes)
@@ -269,6 +271,7 @@ class PomodoroCycle:
 
     def _offer_break(self):
         """Count the finished study session and choose the next break."""
+        study_minutes = self.timer.duration_seconds // 60
         self._completed_in_cycle += 1
         if self._completed_in_cycle >= 4:
             self._suggested_break = "long"
@@ -280,6 +283,8 @@ class PomodoroCycle:
             minutes = self.short_break_minutes
         self._phase = "break_suggested"
         self._prepare_timer(minutes)
+        if self.on_study_completed is not None:
+            self.on_study_completed(self.subject, study_minutes)
 
     def _finish_break(self):
         """Return to study after a break reaches 00:00."""

@@ -1,18 +1,26 @@
 """Tkinter interface for the FocusTime study timer."""
 
+from datetime import date
+from pathlib import Path
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
+from uuid import uuid4
 
+from history import StudyHistory, StudySession
 from pomodoro import PomodoroCycle
 from timer import format_mmss
 
 
 class FocusTimeApp:
-    def __init__(self, root, cycle=None):
+    def __init__(self, root, cycle=None, history=None):
         self.root = root
         self.cycle = PomodoroCycle() if cycle is None else cycle
         self.feedback = ""
         self.last_phase = self.cycle.phase
+        self.history = history
+        self.pending_sessions = {}
+        if history is not None:
+            self.cycle.on_study_completed = self.record_session
 
         root.title("FocusTime")
         root.minsize(480, 530)
@@ -85,6 +93,7 @@ class FocusTimeApp:
             self.duration_entries.append(entry)
         self.apply_button = ttk.Button(settings, text="Apply", command=self.apply_durations)
         self.apply_button.grid(row=1, column=3, padx=4)
+        self.retry_button = ttk.Button(panel, text="Retry history", command=self.retry_history)
 
         self.subject_entry.focus_set()
         self.tick()
@@ -158,6 +167,27 @@ class FocusTimeApp:
             message = "Break reset. Start it again or skip it."
         self.status.configure(text=self.feedback or message)
 
+    def record_session(self, subject, minutes):
+        self.pending_sessions[uuid4().hex] = StudySession(subject, minutes, date.today())
+        self.save_pending_sessions()
+
+    def save_pending_sessions(self):
+        for session_id, session in list(self.pending_sessions.items()):
+            try:
+                self.history.save(session_id, session)
+            except OSError:
+                self.feedback = "Study history could not be saved. Select Retry history."
+                self.retry_button.pack(fill="x", pady=(6, 0))
+                return False
+            del self.pending_sessions[session_id]
+        self.retry_button.pack_forget()
+        return True
+
+    def retry_history(self):
+        if self.save_pending_sessions():
+            self.feedback = "Study history saved."
+        self.refresh()
+
     def tick(self):
         """Refresh the display and schedule a single successor callback."""
         self.refresh()
@@ -165,6 +195,14 @@ class FocusTimeApp:
 
     def close(self):
         if self.update_id is not None:
+            # Check the clock once more before closing, in case a study just ended.
+            self.refresh()
+            if self.pending_sessions and not self.save_pending_sessions():
+                self.refresh()
+                if not messagebox.askyesno("Unsaved study history",
+                                           "Close with unsaved study history?",
+                                           parent=self.root):
+                    return
             self.root.after_cancel(self.update_id)
             self.update_id = None
             self.root.destroy()
@@ -172,7 +210,7 @@ class FocusTimeApp:
 
 def main():
     root = tk.Tk()
-    FocusTimeApp(root)
+    FocusTimeApp(root, history=StudyHistory(Path.home() / ".focustime" / "history"))
     root.mainloop()
 
 

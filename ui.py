@@ -20,6 +20,19 @@ ACCENT_HOVER = ("#096450", "#87EACA")
 ON_ACCENT = ("#FFFFFF", "#09251F")
 SELECTED = ("#D8F0E8", "#193D3C")
 CHART_BAR = ("#438579", "#359E8C")
+# Breaks use their own colours so the timer's mode is clear at a glance.
+BREAK = ("#1D4ED8", "#7CB7FF")
+BREAK_SOFT = ("#DCE9FF", "#1B2F4D")
+LONG_BREAK = ("#6D28D9", "#B69CFF")
+LONG_BREAK_SOFT = ("#EAE2FF", "#2A2347")
+DANGER = ("#B42318", "#FF9B8F")
+
+# (ring and pill text colour, pill background) for each kind of countdown.
+MODE_STYLES = {
+    "study": (ACCENT, SELECTED),
+    "short_break": (BREAK, BREAK_SOFT),
+    "long_break": (LONG_BREAK, LONG_BREAK_SOFT),
+}
 
 
 def colour(pair):
@@ -48,14 +61,16 @@ def card(parent, **kwargs):
 
 
 def button(parent, text, command, primary=False, **kwargs):
-    control = ctk.CTkButton(
-        parent, text=text, command=command, height=37, corner_radius=8,
-        fg_color=ACCENT if primary else FIELD,
-        hover_color=ACCENT_HOVER if primary else SELECTED,
-        text_color=ON_ACCENT if primary else TEXT, text_color_disabled=MUTED,
-        border_width=0 if primary else 1, border_color=BORDER,
-        font=("Segoe UI", 13, "bold"), **kwargs,
-    )
+    options = {
+        "height": 37, "corner_radius": 8,
+        "fg_color": ACCENT if primary else FIELD,
+        "hover_color": ACCENT_HOVER if primary else SELECTED,
+        "text_color": ON_ACCENT if primary else TEXT, "text_color_disabled": MUTED,
+        "border_width": 0 if primary else 1, "border_color": BORDER,
+        "font": ("Segoe UI", 13, "bold"),
+    }
+    options.update(kwargs)
+    control = ctk.CTkButton(parent, text=text, command=command, **options)
     keyboard_button(control)
     return control
 
@@ -76,6 +91,41 @@ def keyboard_button(control):
                  lambda event: control.configure(border_width=2, border_color=ACCENT))
     tk.Misc.bind(control, "<FocusOut>",
                  lambda event: control.configure(border_width=border_width, border_color=border_colour))
+
+
+def switch(parent, text, command):
+    """A themed on/off switch that can also be used from the keyboard."""
+    # The knob is larger than the track, so it must contrast with the card:
+    # dark on the light theme's white cards and light on the dark theme.
+    control = ctk.CTkSwitch(
+        parent, text=text, command=command, font=("Segoe UI", 13),
+        text_color=TEXT, fg_color=("#B7C4D2", "#56708F"), progress_color=ACCENT,
+        button_color=("#2E4257", "#F1F6FC"), button_hover_color=("#12253A", "#FFFFFF"),
+    )
+    tk.Frame.configure(control, takefocus=True)
+
+    def toggle(event):
+        control.toggle()
+        return "break"
+
+    tk.Misc.bind(control, "<space>", toggle)
+    tk.Misc.bind(control, "<Return>", toggle)
+    tk.Misc.bind(control, "<FocusIn>", lambda event: control.configure(text_color=ACCENT))
+    tk.Misc.bind(control, "<FocusOut>", lambda event: control.configure(text_color=TEXT))
+    return control
+
+
+def play_alert(root):
+    """Play the system notification sound without pausing the timer."""
+    try:
+        import winsound
+    except ImportError:
+        root.bell()
+        return
+    try:
+        winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
+    except RuntimeError:
+        root.bell()
 
 
 def navigation_icon(page):
@@ -120,7 +170,13 @@ class TimerRing(tk.Canvas):
     def __init__(self, parent):
         super().__init__(parent, highlightthickness=0, borderwidth=0)
         self.fraction = 0
+        self.ink = ACCENT
         self.bind("<Configure>", self.draw)
+
+    def set_ink(self, pair):
+        if self.ink != pair:
+            self.ink = pair
+            self.draw()
 
     def show(self, fraction):
         if self.fraction != fraction:
@@ -144,7 +200,7 @@ class TimerRing(tk.Canvas):
         pen = ImageDraw.Draw(image)
         bounds = (center - radius, center - radius, center + radius, center + radius)
         pen.ellipse(bounds, outline=colour(BORDER), width=stroke)
-        accent = colour(ACCENT)
+        accent = colour(self.ink)
         if self.fraction == 1:
             pen.ellipse(bounds, outline=accent, width=stroke)
         elif self.fraction > 0:

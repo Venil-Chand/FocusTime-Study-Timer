@@ -1,9 +1,16 @@
-"""The daily goal card and saved-session list."""
+"""The daily goal card, progress tiles and saved-session history."""
+
+from collections import Counter
+from itertools import groupby
 
 import customtkinter as ctk
 
-from analytics import format_minutes
+from analytics import format_minutes, study_streak, week_totals
 import ui
+
+
+def plural(count, word):
+    return f"{count} {word}{'' if count == 1 else 's'}"
 
 
 class DailyGoalCard(ctk.CTkFrame):
@@ -29,10 +36,59 @@ class DailyGoalCard(ctk.CTkFrame):
         self.time.configure(text="Unavailable" if has_error else format_minutes(minutes))
         self.target.configure(text=f"Today's target · {format_minutes(goal)}")
         fraction = min(1, minutes / goal)
-        self.percent.configure(text="" if has_error else f"{100 * min(minutes, goal) // goal}%")
+        if has_error:
+            percent = ""
+        elif minutes >= goal:
+            percent = "Goal met ✓"
+        else:
+            percent = f"{100 * minutes // goal}%"
+        self.percent.configure(text=percent)
         self.progress.set(fraction)
-        count_text = f"{count} session{'s' if count != 1 else ''} completed today"
+        count_text = f"{plural(count, 'session')} completed today"
         self.sessions.configure(text="Study history could not be read." if has_error else count_text)
+
+
+class ProgressStats(ctk.CTkFrame):
+    """Three tiles under the timer: study streak, this week, and all time."""
+
+    TILES = (("streak", "Study streak"), ("week", "This week"), ("total", "All time"))
+
+    def __init__(self, parent):
+        super().__init__(parent, fg_color="transparent")
+        self.tiles = {}
+        last = len(self.TILES) - 1
+        for column, (key, caption) in enumerate(self.TILES):
+            self.grid_columnconfigure(column, weight=1, uniform="stats")
+            tile = ui.card(self)
+            tile.grid(row=0, column=column, sticky="nsew",
+                      padx=(0 if column == 0 else 6, 0 if column == last else 6))
+            ui.label(tile, caption, 12, True, ui.MUTED).pack(anchor="w", padx=16, pady=(12, 0))
+            value = ui.label(tile, size=22, bold=True)
+            value.pack(anchor="w", padx=16)
+            detail = ui.label(tile, size=12, colour_pair=ui.MUTED)
+            detail.pack(anchor="w", padx=16, pady=(0, 12))
+            self.tiles[key] = (value, detail)
+
+    def show(self, sessions, has_error, today):
+        if has_error:
+            for value, detail in self.tiles.values():
+                value.configure(text="—")
+                detail.configure(text="History unavailable")
+            return
+        current, best = study_streak(sessions, today)
+        this_week, last_week = week_totals(sessions, today)
+        counted = [session for session in sessions if session.completed_on <= today]
+        texts = {
+            "streak": (plural(current, "day"),
+                       f"Best · {plural(best, 'day')}" if best else "Study today to start one"),
+            "week": (format_minutes(this_week), f"Last week · {format_minutes(last_week)}"),
+            "total": (format_minutes(sum(session.minutes for session in counted)),
+                      plural(len(counted), "session")),
+        }
+        for key, (value_text, detail_text) in texts.items():
+            value, detail = self.tiles[key]
+            value.configure(text=value_text)
+            detail.configure(text=detail_text)
 
 
 class RecentSubjects(ctk.CTkFrame):
@@ -76,9 +132,20 @@ class RecentSubjects(ctk.CTkFrame):
 
 
 class HistoryView:
-    def __init__(self, content, refresh_history):
+    """Saved sessions grouped by day, with search, export and remove."""
+
+    LIMIT = 50
+
+    def __init__(self, content, refresh_history, remove_session, export_sessions):
+        self.sessions = []
+        self.has_error = False
+        self.remove_session = remove_session
+        self.root = content.winfo_toplevel()
+        self.pending_search = None
+
         overview = ui.card(content)
         overview.pack(fill="x", pady=(0, 12))
+        overview.grid_columnconfigure(0, weight=1)
         ui.label(overview, "Total time studied", 14, True).grid(
             row=0, column=0, sticky="w", padx=18, pady=(12, 0)
         )
@@ -86,44 +153,121 @@ class HistoryView:
         self.total.grid(row=1, column=0, sticky="w", padx=18)
         self.count = ui.label(overview, size=13, colour_pair=ui.MUTED)
         self.count.grid(row=2, column=0, sticky="w", padx=18, pady=(0, 12))
-        overview.grid_columnconfigure(0, weight=1)
-        ui.button(overview, "Refresh", refresh_history).grid(
-            row=0, column=1, rowspan=3, padx=18
-        )
+        actions = ctk.CTkFrame(overview, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=3, padx=18)
+        self.export_button = ui.button(actions, "Export CSV", export_sessions, width=104)
+        self.export_button.pack(side="left", padx=(0, 8))
+        ui.button(actions, "Refresh", refresh_history, width=84).pack(side="left")
+        self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
+                                justify="left", wraplength=480)
 
         self.list_card = ui.card(content)
         self.list_card.pack(fill="x", pady=(0, 6))
-        self.list_card.grid_columnconfigure(0, weight=1)
-        ui.label(self.list_card, "Recent completed sessions", 17, True).grid(
-            row=0, column=0, columnspan=3, sticky="w", padx=18, pady=(12, 4)
-        )
-        for column, heading in enumerate(("Subject", "Date", "Duration")):
-            ui.label(self.list_card, heading, 13, True, ui.MUTED).grid(
-                row=1, column=column, sticky="w", padx=18, pady=(0, 6)
-            )
-        self.rows = []
+        heading = ctk.CTkFrame(self.list_card, fg_color="transparent")
+        heading.pack(fill="x", padx=18, pady=(12, 2))
+        ui.label(heading, "Completed sessions", 17, True).pack(side="left")
+        self.search = ui.entry(heading, width=190, placeholder_text="Search subjects")
+        self.search.pack(side="right")
+        self.search.bind("<KeyRelease>", self.schedule_search)
+        self.shown = ui.label(self.list_card, size=12, colour_pair=ui.MUTED)
+        self.shown.pack(anchor="w", padx=18, pady=(0, 6))
+        self.body = ctk.CTkFrame(self.list_card, fg_color="transparent")
+        self.body.pack(fill="x", padx=12, pady=(0, 12))
+        self.body.grid_columnconfigure(0, weight=1)
+        self.widgets = []
+        self.entries = []
 
     def show(self, sessions, has_error):
+        self.sessions = sessions
+        self.has_error = has_error
         self.total.configure(text="Unavailable" if has_error else
                              format_minutes(sum(session.minutes for session in sessions)))
         self.count.configure(text="" if has_error else
-                             f"{len(sessions)} completed sessions across all subjects")
-        for widget in self.rows:
+                             f"{plural(len(sessions), 'completed session')} across all subjects")
+        self.export_button.configure(state="disabled" if has_error or not sessions else "normal")
+        self.render()
+
+    def set_message(self, text):
+        self.message.configure(text=text)
+        if text:
+            self.message.grid(row=3, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
+        else:
+            self.message.grid_forget()
+
+    def schedule_search(self, event=None):
+        # Wait for a pause in typing so each key press does not rebuild the list.
+        if self.pending_search is not None:
+            self.root.after_cancel(self.pending_search)
+        self.pending_search = self.root.after(200, self.run_search)
+
+    def run_search(self):
+        self.pending_search = None
+        self.render()
+
+    def render(self):
+        for widget in self.widgets:
             widget.destroy()
-        self.rows.clear()
-        if not sessions:
-            text = ("Study history could not be read." if has_error else
-                    "Finish a study session to see it here.")
-            empty = ui.label(self.list_card, text, colour_pair=ui.MUTED)
-            empty.grid(row=2, column=0, columnspan=3, sticky="w", padx=18, pady=(4, 14))
-            self.rows.append(empty)
+        self.widgets.clear()
+        self.entries.clear()
+        query = self.search.get().strip()
+        matches = [session for session in self.sessions
+                   if query.casefold() in session.subject.casefold()]
+        if self.has_error:
+            empty, shown = "Study history could not be read.", ""
+        elif not self.sessions:
+            empty, shown = "Finish a study session to see it here.", ""
+        elif not matches:
+            empty, shown = f"No sessions match “{query}”.", ""
+        else:
+            empty = None
+            shown = (f"Showing the latest {self.LIMIT} of {len(matches)}" if len(matches) > self.LIMIT
+                     else plural(len(matches), "matching session") if query
+                     else "Newest first")
+        self.shown.configure(text=shown)
+        if empty is not None:
+            self.add(ui.label(self.body, empty, colour_pair=ui.MUTED),
+                     row=0, column=0, columnspan=3, sticky="w", padx=6, pady=(4, 2))
             return
-        latest = sorted(sessions, key=lambda session: session.completed_on, reverse=True)[:50]
-        for row, session in enumerate(latest, start=2):
-            day = session.completed_on
-            values = (session.subject, f"{day:%d %b %Y}", format_minutes(session.minutes))
-            for column, value in enumerate(values):
-                cell = ui.label(self.list_card, value, 13, anchor="w", justify="left",
-                                wraplength=270 if column == 0 else 0)
-                cell.grid(row=row, column=column, sticky="ew", padx=18, pady=(0, 5))
-                self.rows.append(cell)
+
+        day_minutes, day_count = Counter(), Counter()
+        for session in matches:
+            day_minutes[session.completed_on] += session.minutes
+            day_count[session.completed_on] += 1
+        latest = sorted(matches, key=lambda session: session.completed_on, reverse=True)
+        row = 0
+        for day, group in groupby(latest[:self.LIMIT], key=lambda session: session.completed_on):
+            header = ctk.CTkFrame(self.body, fg_color=ui.FIELD, corner_radius=8)
+            self.add(header, row=row, column=0, columnspan=3, sticky="ew",
+                     pady=(10 if row else 0, 4))
+            ui.label(header, f"{day:%a %d %b %Y}", 13, True).pack(side="left", padx=10, pady=5)
+            ui.label(header, f"{format_minutes(day_minutes[day])} · "
+                     f"{plural(day_count[day], 'session')}", 12,
+                     colour_pair=ui.MUTED).pack(side="right", padx=10)
+            row += 1
+            for session in group:
+                subject = ui.label(self.body, session.subject, 13, anchor="w",
+                                   justify="left", wraplength=330)
+                self.add(subject, row=row, column=0, sticky="ew", padx=(10, 8), pady=1)
+                self.add(ui.label(self.body, format_minutes(session.minutes), 13,
+                                  colour_pair=ui.MUTED),
+                         row=row, column=1, sticky="e", padx=8)
+                remove = None
+                if session.session_id is not None:
+                    remove = ui.button(
+                        self.body, "Remove", lambda session=session: self.remove_session(session),
+                        width=70, height=28, fg_color="transparent", border_width=0,
+                        hover_color=ui.FIELD, text_color=ui.MUTED,
+                        font=("Segoe UI", 12, "bold"),
+                    )
+                    # Stay quiet in the list and turn red only when pointed at.
+                    remove.bind("<Enter>", lambda event, control=remove:
+                                control.configure(text_color=ui.DANGER))
+                    remove.bind("<Leave>", lambda event, control=remove:
+                                control.configure(text_color=ui.MUTED))
+                    self.add(remove, row=row, column=2, sticky="e", pady=1)
+                self.entries.append((session, subject, remove))
+                row += 1
+
+    def add(self, widget, **grid):
+        widget.grid(**grid)
+        self.widgets.append(widget)

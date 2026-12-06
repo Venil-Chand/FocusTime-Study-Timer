@@ -6,7 +6,7 @@ FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It kee
 
 ![Dark FocusTime dashboard with the circular timer and daily goal card](docs/screenshots/dashboard-dark.png)
 
-The screenshots show the running Windows app with sample records created for the visual review. See the [daily chart](docs/screenshots/analytics-daily-dark.png), [monthly chart](docs/screenshots/analytics-monthly-dark.png), [session history](docs/screenshots/history-dark.png), and [light theme settings](docs/screenshots/settings-light.png).
+The screenshots show the running Windows app with sample records created for the visual review. See a [short break in the light theme](docs/screenshots/dashboard-break-light.png), the [daily chart](docs/screenshots/analytics-daily-dark.png), [monthly chart](docs/screenshots/analytics-monthly-dark.png), [session history](docs/screenshots/history-dark.png), and [light theme settings](docs/screenshots/settings-light.png).
 
 ## What it does
 
@@ -14,11 +14,15 @@ The screenshots show the running Windows app with sample records created for the
 - Suggests a short break after each finished study session, and a long break after four. You can start the break or skip it.
 - Lets you pause, resume and reset the countdown. Resetting a study session cancels it, so it is not counted.
 - Asks for the subject you are studying before a session can start.
-- Accepts custom durations in whole minutes, and rejects zero, negative numbers, decimals and words.
+- Plays a sound and brings the window to the front when a study session or break ends. It can also start the next break or study session for you.
+- Shows the countdown in the window title, so you can see it on the taskbar while you work in another app.
+- Colours the timer by mode: green for study, blue for a short break and purple for a long break.
+- Accepts custom durations in whole minutes, or one of three presets, and rejects zero, negative numbers, decimals and words.
 - Keeps time with the computer's clock, so the countdown stays accurate even when it is not checked every second.
-- Tracks daily goal progress and shows completed sessions and study time in the dashboard.
+- Tracks daily goal progress, your study streak, this week against last week, and your all-time total on the dashboard.
 - Charts daily and monthly study time and compares subjects in a selected period.
-- Saves completed study sessions, custom durations, the daily goal, and your preferred theme locally.
+- Lists your sessions by day, lets you search them by subject, remove one saved by mistake, and export them to a CSV file.
+- Saves completed study sessions, custom durations, the daily goal, alert choices and your preferred theme locally.
 
 ## Requirements
 
@@ -38,13 +42,31 @@ Enter a subject or pick one of your three **Recent subjects**, then select **Sta
 
 While browsing another view, select the countdown at the top right to return to the timer. In Analytics, **Today** and **This month** return to the current period and keep your subject filter.
 
-Open **Settings** to change the three durations, set your daily goal in whole minutes, or switch the dark and light themes. Apply duration changes before starting the next countdown.
+The **Pomodoro cycle** card ticks off each finished session and highlights the one in progress. Under the timer, **Study streak** counts the days in a row with at least one completed session. It stays alive until the end of today, so studying yesterday keeps your streak while you have not studied yet today. **This week** runs from Monday.
+
+Open **Settings** to:
+
+- pick the **Classic** (25 · 5 · 15), **Deep work** (50 · 10 · 30) or **Quick** (15 · 3 · 10) preset, or enter your own minutes and select **Apply durations**. Durations change before the next countdown, not during one.
+- choose what happens **when a countdown ends**: play a sound, bring FocusTime to the front, start breaks automatically, and start the next study session automatically after a break. Skipping a break never starts a session for you.
+- switch the dark and light themes, and set your daily goal in whole minutes.
+
+### Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| Space | Start, pause or resume the countdown (ignored while you type in a text field) |
+| Enter | Start studying from the subject field |
+| Ctrl+R | Reset the countdown |
+| Ctrl+S | Skip the break |
+| Ctrl+1 to Ctrl+4 | Open Dashboard, Analytics, History or Settings |
+
+Press Tab to move between controls and Space or Enter to use the one that is highlighted.
 
 ## Study analytics
 
 Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move one day or month at a time, or enter a date and select **Go**. The trend ends at the selected day or month and covers up to seven days or six months. The summary and subject breakdown cover the selected day or calendar month. The subject filter applies to both charts and the summary. Hover over a bar to see its value.
 
-**History** lists the latest 50 completed sessions and shows the total time across all saved sessions. FocusTime assigns each record to the local date on which it detects completion. Pauses, breaks, and reset countdowns add no study minutes.
+**History** groups the latest 50 completed sessions by day, with each day's total, and shows the total time across all saved sessions. Type in **Search subjects** to show only matching subjects. **Remove** deletes a session saved by mistake after you confirm. **Export CSV** saves every session to a spreadsheet file with the date, subject and minutes. FocusTime assigns each record to the local date on which it detects completion. Pauses, breaks, and reset countdowns add no study minutes.
 
 FocusTime stores one JSON file per completed session in `~/.focustime/history` and saves settings in `~/.focustime/preferences.json`. Keep the `.focustime` folder to retain both when moving to another computer.
 
@@ -100,15 +122,16 @@ Call `cycle.display()` again while a session is running to see the time go down.
 
 | File | What it does |
 |---|---|
-| `main.py` | Creates the Tkinter window, connects buttons to the cycle and schedules display updates. |
+| `main.py` | Creates the Tkinter window, connects buttons and keyboard shortcuts to the cycle, sounds alerts and schedules display updates. |
 | `timer.py` | `StudyTimer`: one countdown with start, pause, resume and reset. `format_mmss` shows seconds as MM:SS. |
 | `pomodoro.py` | `PomodoroCycle`: the study and break rules. `parse_minutes` checks the durations a student enters. |
 | `history.py` | Saves and reloads completed study sessions as JSON. |
-| `preferences.py` | Loads saved durations, goal, and theme. |
-| `ui.py` | Defines the themes, shared widgets, and countdown ring. |
-| `study_views.py` | Displays the daily goal and recent session history. |
-| `analytics.py` | Groups sessions by date and subject and embeds Matplotlib charts. |
-| `tests/` | Countdown, Pomodoro, analytics and Tkinter tests written with `unittest`. |
+| `preferences.py` | Loads saved durations, goal, alert choices and theme. |
+| `ui.py` | Defines the themes, mode colours, shared widgets, alert sound and countdown ring. |
+| `study_views.py` | Displays the daily goal, progress tiles, recent subjects and grouped session history. |
+| `analytics.py` | Groups sessions by date and subject, works out streaks and weekly totals, and embeds Matplotlib charts. |
+| `scripts/capture_screenshots.py` | Recreates the README screenshots with sample sessions in a temporary folder. |
+| `tests/` | Countdown, Pomodoro, history, analytics and Tkinter tests written with `unittest`. |
 
 ## Python concepts used
 

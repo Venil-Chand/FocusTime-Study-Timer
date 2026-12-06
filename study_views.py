@@ -10,7 +10,11 @@ class DailyGoalCard(ctk.CTkFrame):
     def __init__(self, parent):
         super().__init__(parent, corner_radius=16, fg_color=ui.SURFACE,
                          border_color=ui.BORDER, border_width=1)
-        ui.label(self, "Daily goal", 17, True).pack(anchor="w", padx=16, pady=(13, 0))
+        heading = ctk.CTkFrame(self, fg_color="transparent")
+        heading.pack(fill="x", padx=16, pady=(13, 0))
+        ui.label(heading, "Daily goal", 17, True).pack(side="left")
+        self.percent = ui.label(heading, size=13, bold=True, colour_pair=ui.ACCENT)
+        self.percent.pack(side="right")
         self.time = ui.label(self, size=26, bold=True)
         self.time.pack(anchor="w", padx=16, pady=(2, 0))
         self.target = ui.label(self, size=12, colour_pair=ui.MUTED)
@@ -24,9 +28,51 @@ class DailyGoalCard(ctk.CTkFrame):
     def show(self, minutes, count, goal, has_error):
         self.time.configure(text="Unavailable" if has_error else format_minutes(minutes))
         self.target.configure(text=f"Today's target · {format_minutes(goal)}")
-        self.progress.set(min(1, minutes / goal))
+        fraction = min(1, minutes / goal)
+        self.percent.configure(text="" if has_error else f"{100 * min(minutes, goal) // goal}%")
+        self.progress.set(fraction)
         count_text = f"{count} session{'s' if count != 1 else ''} completed today"
         self.sessions.configure(text="Study history could not be read." if has_error else count_text)
+
+
+class RecentSubjects(ctk.CTkFrame):
+    """Let the student reuse a subject from one of their latest sessions."""
+
+    def __init__(self, parent, select_subject):
+        super().__init__(parent, corner_radius=16, fg_color=ui.SURFACE,
+                         border_color=ui.BORDER, border_width=1)
+        self.select_subject = select_subject
+        ui.label(self, "Recent subjects", 17, True).pack(anchor="w", padx=16, pady=(12, 2))
+        self.choices = ctk.CTkFrame(self, fg_color="transparent")
+        self.choices.pack(fill="x", padx=16, pady=(2, 12))
+        self.empty = ui.label(self.choices, size=13, colour_pair=ui.MUTED,
+                              wraplength=170, justify="left")
+        self.buttons = []
+
+    def show(self, sessions, has_error, enabled):
+        for button in self.buttons:
+            button.destroy()
+        self.empty.pack_forget()
+        self.buttons.clear()
+        latest = sorted(sessions, key=lambda item: item.completed_on, reverse=True)
+        names = list(dict.fromkeys(session.subject for session in latest))[:3]
+        if not names:
+            text = "History unavailable." if has_error else "Completed subjects will appear here."
+            self.empty.configure(text=text)
+            self.empty.pack(anchor="w")
+        for name in names:
+            caption = name if len(name) <= 20 else name[:19] + "…"
+            choice = ui.button(self.choices, caption, lambda name=name: self.select_subject(name),
+                               anchor="w", width=84)
+            choice.pack(fill="x", pady=(4, 0))
+            self.buttons.append(choice)
+        self.set_enabled(enabled)
+
+    def set_enabled(self, enabled):
+        state = "normal" if enabled else "disabled"
+        for button in self.buttons:
+            if button.cget("state") != state:
+                button.configure(state=state)
 
 
 class HistoryView:

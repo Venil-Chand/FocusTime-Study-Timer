@@ -217,9 +217,9 @@ class AnalyticsView:
         self.next = ui.button(dates, "›", lambda: self.move(1), width=35)
         self.next.pack(side="left", padx=(0, 5))
         ui.button(dates, "Go", self.select_period, width=44).pack(side="left")
+        self.current_period = ui.button(dates, "Today", self.go_to_current_period, width=82)
+        self.current_period.pack(side="left", padx=(8, 0))
         self.error = ui.label(filters, size=13, colour_pair=ui.MUTED, height=22)
-        self.summary = ui.label(dates, size=13, bold=True)
-        self.summary.pack(side="right", padx=(4, 0))
 
         trend_card = ui.card(parent)
         trend_card.pack(fill="x", pady=(0, 10))
@@ -229,9 +229,11 @@ class AnalyticsView:
 
         subject_card = ui.card(parent)
         subject_card.pack(fill="x", pady=(0, 6))
-        ui.label(subject_card, "Study time by subject", 17, True).pack(
-            anchor="w", padx=16, pady=(9, 0)
-        )
+        heading = ctk.CTkFrame(subject_card, fg_color="transparent")
+        heading.pack(fill="x", padx=16, pady=(9, 0))
+        ui.label(heading, "Study time by subject", 17, True).pack(side="left")
+        self.summary = ui.label(heading, size=13, bold=True, colour_pair=ui.ACCENT)
+        self.summary.pack(side="right")
         self.comparison = StudyChart(subject_card)
         self.sync_period()
 
@@ -255,6 +257,13 @@ class AnalyticsView:
         self.mode = mode
         self.sync_period()
 
+    def go_to_current_period(self):
+        if self.mode == "Monthly":
+            self.month = self.today.replace(day=1)
+        else:
+            self.day = self.today
+        self.sync_period()
+
     def select_subject(self, choice):
         self.render()
 
@@ -263,6 +272,7 @@ class AnalyticsView:
         selected = self.month if monthly else self.day
         latest = self.today.replace(day=1) if monthly else self.today
         self.period_label.configure(text="Month (YYYY-MM)" if monthly else "Date (YYYY-MM-DD)")
+        self.current_period.configure(text="This month" if monthly else "Today")
         self.period_entry.delete(0, "end")
         self.period_entry.insert(0, selected.isoformat()[:7] if monthly else selected.isoformat())
         self.next.configure(state="disabled" if selected >= latest else "normal")
@@ -318,7 +328,8 @@ class AnalyticsView:
                                  empty_message="Select Refresh to try again.")
             return
         count = report["count"]
-        self.summary.configure(text=f"{format_minutes(report['minutes'])} · {count} "
+        period_name = selected.strftime("%b %Y" if monthly else "%d %b %Y")
+        self.summary.configure(text=f"{period_name}  ·  {format_minutes(report['minutes'])}  ·  {count} "
                                f"session{'s' if count != 1 else ''}")
         self.trend.show(report["trend"], "Month" if monthly else "Day of week")
         self.comparison.show(report["subjects"], "Subject", horizontal=True,

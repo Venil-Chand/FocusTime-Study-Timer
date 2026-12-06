@@ -34,7 +34,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ```
 
-Enter a subject and select **Start**. When a study session finishes, choose **Start break** or **Skip break**. The cycle counter returns to zero after you finish or skip the long break.
+Enter a subject or pick one of your three **Recent subjects**, then select **Start study**. The primary button changes to **Pause** or **Resume** as the session progresses. When a study session finishes, choose **Start break** or **Skip break**. The cycle counter returns to zero after you finish or skip the long break.
+
+While browsing another view, select the countdown at the top right to return to the timer. In Analytics, **Today** and **This month** return to the current period and keep your subject filter.
 
 Open **Settings** to change the three durations, set your daily goal in whole minutes, or switch the dark and light themes. Apply duration changes before starting the next countdown.
 

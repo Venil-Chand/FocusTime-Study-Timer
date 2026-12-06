@@ -150,6 +150,51 @@ class TestFocusTimeApp(unittest.TestCase):
         app.skip_button.invoke()
         self.assertEqual(visible(), ["Start study"])
 
+    def test_timer_link_tracks_session_and_break_while_browsing(self):
+        app = self.app
+        app.show_page("History")
+        self.assertFalse(app.timer_link.winfo_manager())
+        app.show_page("Dashboard")
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        app.show_page("Analytics")
+        self.assertTrue(app.timer_link.winfo_manager())
+        self.clock.advance(20)
+        self.wait_for_refresh()
+        self.assertIn("00:40", app.timer_link.cget("text"))
+        app.timer_link.invoke()
+        self.assertEqual(app.current_page, "Dashboard")
+        self.assertFalse(app.timer_link.winfo_manager())
+        app.pause_button.invoke()
+        app.show_page("Settings")
+        self.assertIn("Paused study", app.timer_link.cget("text"))
+        app.timer_link.invoke()
+        app.resume_button.invoke()
+        app.show_page("History")
+        self.clock.advance(40)
+        self.wait_for_refresh()
+        self.assertIn("Short break suggested", app.timer_link.cget("text"))
+        self.assertEqual(len(self.history.load()), 1)
+
+    def test_jump_to_current_period_preserves_subject_and_inactive_period(self):
+        self.history.save("a", StudySession("Maths", 12, date.today()))
+        self.app.reload_history()
+        view = self.app.analytics
+        view.filter.set("Subject · Maths")
+        view.previous.invoke()
+        prior_day = view.day
+        view.set_mode("Monthly")
+        view.previous.invoke()
+        self.assertEqual(view.current_period.cget("text"), "This month")
+        view.current_period.invoke()
+        self.assertEqual(view.month, date.today().replace(day=1))
+        self.assertEqual(view.day, prior_day)
+        view.set_mode("Daily")
+        view.current_period.invoke()
+        self.assertEqual(view.day, date.today())
+        self.assertEqual(view.filter.get(), "Subject · Maths")
+        self.assertIn("12 min", view.summary.cget("text"))
+
     def test_recent_subject_reuses_full_name_and_preserves_an_active_session(self):
         name = "International Business and Economics"
         self.history.save("one", StudySession(name, 25, date.today()))

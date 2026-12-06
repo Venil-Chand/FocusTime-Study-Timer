@@ -72,6 +72,8 @@ class FocusTimeApp:
         self.workspace.grid_rowconfigure(1, weight=1)
         self.heading = ui.label(self.workspace, size=30, bold=True)
         self.heading.grid(row=0, column=0, sticky="w", padx=3, pady=(0, 14))
+        self.timer_link = ui.button(self.workspace, "", lambda: self.show_page("Dashboard"),
+                                    width=146)
         self.pages = {}
         self.nav_buttons = {}
 
@@ -102,6 +104,8 @@ class FocusTimeApp:
                 page.grid_forget()
                 nav.configure(fg_color="transparent", text_color=ui.MUTED)
         self.heading.configure(text=name)
+        self.current_page = name
+        self.refresh()
 
     def scroll_page(self, name):
         page = self.add_page(name)
@@ -333,6 +337,15 @@ class FocusTimeApp:
         mode = self.cycle.mode_label
         if mode != self.mode_label.cget("text"):
             self.mode_label.configure(text=mode)
+        if self.current_page != "Dashboard" and phase != "ready":
+            caption = f"Paused {mode.lower()}" if state == "paused" else mode
+            timer_text = f"{caption}  ·  {display}   ›"
+            if self.timer_link.cget("text") != timer_text:
+                self.timer_link.configure(text=timer_text)
+            if not self.timer_link.winfo_manager():
+                self.timer_link.grid(row=0, column=0, sticky="e", padx=3, pady=(0, 14))
+        elif self.timer_link.winfo_manager():
+            self.timer_link.grid_forget()
         completed = self.cycle.completed_in_cycle
         if completed != self.last_count:
             self.cycle_label.configure(text=f"{completed} of 4 study sessions complete")

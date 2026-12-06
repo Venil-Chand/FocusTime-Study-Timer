@@ -128,6 +128,46 @@ class TestFocusTimeApp(unittest.TestCase):
         self.app.close()
         self.assertNotIn(scheduled, self.root.tk.call("after", "info"))
 
+    def test_visible_actions_follow_the_current_timer_state(self):
+        app = self.app
+        controls = (app.start_button, app.pause_button, app.resume_button, app.reset_button, app.skip_button)
+
+        def visible():
+            return [widget.cget("text") for widget in controls if widget.winfo_manager()]
+
+        self.assertEqual(visible(), ["Start study"])
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        self.assertEqual(visible(), ["Pause", "Reset"])
+        app.pause_button.invoke()
+        self.assertEqual(visible(), ["Resume", "Reset"])
+        app.resume_button.invoke()
+        self.clock.advance(60)
+        app.refresh()
+        self.assertEqual(visible(), ["Start break", "Skip break"])
+        app.start_button.invoke()
+        self.assertEqual(visible(), ["Pause", "Reset", "Skip break"])
+        app.skip_button.invoke()
+        self.assertEqual(visible(), ["Start study"])
+
+    def test_recent_subject_reuses_full_name_and_preserves_an_active_session(self):
+        name = "International Business and Economics"
+        self.history.save("one", StudySession(name, 25, date.today()))
+        self.history.save("two", StudySession(name, 15, date.today()))
+        self.app.reload_history()
+        self.assertEqual(len(self.app.recent_subjects.buttons), 1)
+        choice = self.app.recent_subjects.buttons[0]
+        choice.invoke()
+        self.assertEqual(self.app.subject.get(), name)
+        self.assertEqual(self.app.cycle.phase, "ready")
+        self.app.subject.set("Maths")
+        self.app.start_button.invoke()
+        choice.invoke()
+        self.assertEqual(self.app.subject.get(), "Maths")
+        self.assertEqual(choice.cget("state"), "disabled")
+        self.app.reset_button.invoke()
+        self.assertEqual(choice.cget("state"), "normal")
+
     def test_analytics_updates_after_session_and_filters_both_charts(self):
         self.app.subject.set("Maths")
         self.app.start_button.invoke()

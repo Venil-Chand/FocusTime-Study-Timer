@@ -61,9 +61,11 @@ class PomodoroCycle:
         short_break_minutes=5,
         long_break_minutes=15,
         on_study_completed=None,
+        on_break_completed=None,
     ):
         self._clock = clock
         self.on_study_completed = on_study_completed
+        self.on_break_completed = on_break_completed
         self.study_minutes = parse_minutes(study_minutes)
         self.short_break_minutes = parse_minutes(short_break_minutes)
         self.long_break_minutes = parse_minutes(long_break_minutes)
@@ -106,6 +108,14 @@ class PomodoroCycle:
         if self._phase == "on_break":
             return "Short break"
         return "Study"
+
+    @property
+    def countdown_kind(self):
+        """study, short_break, or long_break: what the countdown is for."""
+        self._refresh()
+        if self._phase in ("break_suggested", "on_break"):
+            return "long_break" if self._break_kind == "long" else "short_break"
+        return "study"
 
     @property
     def timer_state(self):
@@ -293,3 +303,5 @@ class PomodoroCycle:
         self._suggested_break = None
         self._phase = "ready"
         self._prepare_timer(self.study_minutes)
+        if self.on_break_completed is not None:
+            self.on_break_completed()

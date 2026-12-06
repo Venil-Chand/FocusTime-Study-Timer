@@ -1,0 +1,82 @@
+"""Check saving, removing and exporting completed study sessions."""
+
+import csv
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import unittest
+
+from history import StudyHistory, StudySession, export_csv
+from preferences import Preferences
+
+
+class TestStudyHistory(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.history = StudyHistory(self.folder)
+
+    def test_loaded_sessions_know_their_record_and_remove_deletes_it(self):
+        self.history.save("first", StudySession("Maths", 25, date(2026, 3, 1)))
+        self.history.save("second", StudySession("Python", 15, date(2026, 3, 2)))
+        record = json.loads((self.folder / "first.json").read_text(encoding="utf-8"))
+        self.assertEqual(record, {"subject": "Maths", "minutes": 25, "completed_on": "2026-03-01"})
+        sessions = {session.session_id: session for session in self.history.load()}
+        self.assertEqual(set(sessions), {"first", "second"})
+        # The record name is not part of a session's value.
+        self.assertEqual(sessions["first"], StudySession("Maths", 25, date(2026, 3, 1)))
+        self.history.delete("first")
+        self.assertEqual([session.session_id for session in self.history.load()], ["second"])
+
+    def test_remove_rejects_names_outside_the_history_folder(self):
+        outside = self.folder.parent / f"{self.folder.name}-outside.json"
+        for bad_id in ("", ".", "..", "../x", "a/b", r"a\b", "C:x", None):
+            with self.assertRaises(ValueError):
+                self.history.delete(bad_id)
+        self.assertFalse(outside.exists())
+
+    def test_export_writes_dates_in_order_and_neutralises_formulas(self):
+        sessions = [
+            StudySession("Python", 15, date(2026, 3, 2)),
+            StudySession("=SUM(A1)", 25, date(2026, 3, 1)),
+            StudySession("Économie", 30, date(2026, 3, 2)),
+        ]
+        path = self.folder / "export" / "history.csv"
+        export_csv(sessions, path)
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual(rows, [
+            ["Date", "Subject", "Minutes"],
+            ["2026-03-01", "'=SUM(A1)", "25"],
+            ["2026-03-02", "Python", "15"],
+            ["2026-03-02", "Économie", "30"],
+        ])
+
+
+class TestPreferences(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "preferences.json"
+
+    def test_older_settings_files_get_the_new_alert_defaults(self):
+        self.path.write_text(json.dumps({"theme": "Light", "daily_goal": 60, "study": 30,
+                                         "short_break": 5, "long_break": 15}), encoding="utf-8")
+        preferences, error = Preferences.load(self.path)
+        self.assertEqual(error, "")
+        self.assertEqual((preferences.theme, preferences.study), ("Light", 30))
+        self.assertEqual((preferences.sound, preferences.bring_to_front), (True, True))
+        self.assertEqual((preferences.auto_start_breaks, preferences.auto_start_study),
+                         (False, False))
+
+    def test_switch_settings_must_be_true_or_false(self):
+        self.path.write_text(json.dumps({"sound": 1}), encoding="utf-8")
+        preferences, error = Preferences.load(self.path)
+        self.assertEqual(preferences, Preferences())
+        self.assertIn("could not be read", error)
+
+
+if __name__ == "__main__":
+    unittest.main()

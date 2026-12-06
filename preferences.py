@@ -1,4 +1,4 @@
-"""Load and save the user's appearance, study goal and timer durations."""
+"""Load and save the user's appearance, study goal, timer durations and alerts."""
 
 from dataclasses import dataclass
 import json
@@ -11,6 +11,10 @@ class Preferences:
     study: int = 25
     short_break: int = 5
     long_break: int = 15
+    sound: bool = True
+    bring_to_front: bool = True
+    auto_start_breaks: bool = False
+    auto_start_study: bool = False
 
     @classmethod
     def load(cls, path):
@@ -26,6 +30,10 @@ class Preferences:
                 if type(value) is not int or value <= 0:
                     raise ValueError("Invalid duration")
                 float(value * 60)
+            for value in (preferences.sound, preferences.bring_to_front,
+                          preferences.auto_start_breaks, preferences.auto_start_study):
+                if type(value) is not bool:
+                    raise ValueError("Invalid switch setting")
         except FileNotFoundError:
             return cls(), ""
         except (OSError, ValueError, TypeError, OverflowError):

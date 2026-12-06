@@ -4,18 +4,42 @@ from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from uuid import uuid4
 
 import customtkinter as ctk
 
-from analytics import AnalyticsView
-from history import StudyHistory, StudySession, write_json
+from analytics import AnalyticsView, format_minutes
+from history import StudyHistory, StudySession, export_csv, write_json
 from pomodoro import PomodoroCycle, parse_minutes
 from preferences import Preferences
-from study_views import DailyGoalCard, HistoryView, RecentSubjects
+from study_views import DailyGoalCard, HistoryView, ProgressStats, RecentSubjects
 from timer import format_mmss
 import ui
+
+
+# Name, study, short break and long break minutes.
+PRESETS = (
+    ("Classic", 25, 5, 15),
+    ("Deep work", 50, 10, 30),
+    ("Quick", 15, 3, 10),
+)
+
+# Preference name and the switch caption shown in Settings.
+BEHAVIOUR_SWITCHES = (
+    ("sound", "Play a sound"),
+    ("bring_to_front", "Bring FocusTime to the front"),
+    ("auto_start_breaks", "Start breaks automatically"),
+    ("auto_start_study", "Start the next study session automatically after a break"),
+)
+
+SHORTCUTS = (
+    ("Space", "Start, pause or resume the countdown"),
+    ("Enter", "Start studying from the subject field"),
+    ("Ctrl+R", "Reset the countdown"),
+    ("Ctrl+S", "Skip the break"),
+    ("Ctrl+1 – 4", "Open Dashboard, Analytics, History or Settings"),
+)
 
 
 class FocusTimeApp:
@@ -35,11 +59,16 @@ class FocusTimeApp:
         self.sessions = []
         self.history_error = False
         self.loaded_on = None
-        if history is not None:
-            self.cycle.on_study_completed = self.record_session
+        # Countdowns that reached 00:00 since the last refresh: "study" or "break".
+        self.finished = []
+        self.closing = False
+        self.update_id = None
+        self.cycle.on_study_completed = self.study_completed
+        self.cycle.on_break_completed = self.break_completed
 
         ctk.set_appearance_mode(self.preferences.theme)
         root.title("FocusTime")
+        self.window_title = "FocusTime"
         root.configure(fg_color=ui.BACKGROUND)
         ui.size_window(root)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -49,8 +78,10 @@ class FocusTimeApp:
         self.build_navigation()
         self.build_dashboard()
         self.analytics = AnalyticsView(self.scroll_page("Analytics"), self.reload_history)
-        self.history_view = HistoryView(self.scroll_page("History"), self.reload_history)
+        self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
+                                        self.remove_session, self.export_history)
         self.build_settings()
+        self.bind_shortcuts()
         self.reload_history()
         self.show_page("Dashboard")
         self.tick()
@@ -125,6 +156,8 @@ class FocusTimeApp:
         right.grid(row=0, column=1, sticky="nsew", pady=(0, 6))
         self.daily_goal_card = DailyGoalCard(right)
         self.daily_goal_card.pack(fill="x", pady=(0, 12))
+        self.progress_stats = ProgressStats(content)
+        self.progress_stats.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 6))
 
         title = ctk.CTkFrame(timer_card, fg_color="transparent")
         title.pack(fill="x", padx=16, pady=(14, 0))
@@ -132,6 +165,7 @@ class FocusTimeApp:
         self.mode_label = ui.label(title, size=12, bold=True, colour_pair=ui.ACCENT,
                                    fg_color=ui.SELECTED, corner_radius=9, padx=10)
         self.mode_label.pack(side="right")
+        self.last_kind = None
         face = ctk.CTkFrame(timer_card, height=246, fg_color="transparent")
         face.pack(fill="x", padx=10)
         self.progress = ui.TimerRing(face)
@@ -209,32 +243,66 @@ class FocusTimeApp:
 
     def build_settings(self):
         content = self.scroll_page("Settings")
-        settings = ui.card(content)
-        settings.pack(fill="x", pady=(0, 12))
-        ui.label(settings, "Session durations", 17, True).pack(anchor="w", padx=19, pady=(14, 8))
-        fields = ctk.CTkFrame(settings, fg_color="transparent")
-        fields.pack(fill="x", padx=19)
+        content.grid_columnconfigure((0, 1), weight=1, uniform="settings")
+
+        durations = ui.card(content)
+        durations.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        ui.label(durations, "Session durations", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
+        ui.label(durations, "Choose a preset, or enter your own whole minutes and apply them.",
+                 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19)
+        presets = ctk.CTkFrame(durations, fg_color="transparent")
+        presets.pack(fill="x", padx=19, pady=(10, 4))
+        self.preset_buttons = {}
+        for column, (name, *minutes) in enumerate(PRESETS):
+            presets.grid_columnconfigure(column, weight=1, uniform="presets")
+            caption = f"{name}\n{' · '.join(str(value) for value in minutes)} min"
+            preset = ui.button(presets, caption, lambda values=tuple(minutes): self.apply_preset(values),
+                               height=52)
+            preset.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 8, 0))
+            self.preset_buttons[tuple(minutes)] = preset
+        fields = ctk.CTkFrame(durations, fg_color="transparent")
+        fields.pack(fill="x", padx=19, pady=(8, 0))
         self.duration_entries = []
-        durations = (
-            ("Study minutes", self.cycle.study_minutes),
-            ("Short break minutes", self.cycle.short_break_minutes),
-            ("Long break minutes", self.cycle.long_break_minutes),
+        captions = (
+            ("Study", self.cycle.study_minutes),
+            ("Short break", self.cycle.short_break_minutes),
+            ("Long break", self.cycle.long_break_minutes),
         )
-        for row, (caption, minutes) in enumerate(durations):
-            ui.label(fields, caption).grid(row=row, column=0, sticky="w", padx=(0, 16), pady=4)
-            field = ui.entry(fields, width=96)
+        for column, (caption, minutes) in enumerate(captions):
+            fields.grid_columnconfigure(column, weight=1, uniform="durations")
+            padding = (0 if column == 0 else 8, 0)
+            ui.label(fields, f"{caption} minutes", 13, colour_pair=ui.MUTED).grid(
+                row=0, column=column, sticky="w", padx=padding)
+            field = ui.entry(fields)
             field.insert(0, str(minutes))
-            field.grid(row=row, column=1, sticky="w", pady=4)
+            field.grid(row=1, column=column, sticky="ew", padx=padding, pady=(2, 0))
+            field.bind("<Return>", lambda event: self.apply_durations())
             self.duration_entries.append(field)
-        self.apply_button = ui.button(settings, "Apply durations", self.apply_durations,
+        self.apply_button = ui.button(durations, "Apply durations", self.apply_durations,
                                       primary=True)
         self.apply_button.pack(anchor="w", padx=19, pady=(12, 3))
-        self.settings_status = ui.label(settings, size=13, colour_pair=ui.MUTED,
+        self.settings_status = ui.label(durations, size=13, colour_pair=ui.MUTED,
                                         wraplength=470, justify="left", height=32)
         self.settings_status.pack(anchor="w", padx=19, pady=(0, 10))
+        self.mark_preset()
+
+        behaviour = ui.card(content)
+        behaviour.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        ui.label(behaviour, "When a countdown ends", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
+        ui.label(behaviour, "Choose what happens when a study session or break reaches 00:00.",
+                 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19, pady=(0, 6))
+        self.behaviour_switches = {}
+        for name, caption in BEHAVIOUR_SWITCHES:
+            control = ui.switch(behaviour, caption, lambda name=name: self.toggle_behaviour(name))
+            if getattr(self.preferences, name):
+                control.select()
+            control.pack(anchor="w", padx=19, pady=4)
+            self.behaviour_switches[name] = control
+        self.behaviour_status = ui.label(behaviour, size=13, colour_pair=ui.MUTED)
+        self.behaviour_status.pack(anchor="w", padx=19, pady=(2, 8))
 
         appearance = ui.card(content)
-        appearance.pack(fill="x", pady=(0, 6))
+        appearance.grid(row=2, column=0, sticky="nsew", padx=(0, 6), pady=(0, 12))
         ui.label(appearance, "Appearance", 17, True).pack(anchor="w", padx=19, pady=(14, 4))
         self.theme_menu = ui.dropdown(appearance, ["Dark", "Light"], self.set_theme, width=145)
         self.theme_menu.set(self.preferences.theme)
@@ -243,18 +311,55 @@ class FocusTimeApp:
         self.appearance_status.pack(anchor="w", padx=19, pady=(0, 8))
 
         goal = ui.card(content)
-        goal.pack(fill="x", pady=(6, 6))
-        ui.label(goal, "Daily goal", 17, True).pack(anchor="w", padx=19, pady=(12, 2))
+        goal.grid(row=2, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
+        ui.label(goal, "Daily goal", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
+        ui.label(goal, "Study minutes per day", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19)
         goal_row = ctk.CTkFrame(goal, fg_color="transparent")
-        goal_row.pack(anchor="w", padx=19, pady=(3, 5))
-        ui.label(goal_row, "Study minutes").pack(side="left", padx=(0, 12))
+        goal_row.pack(anchor="w", padx=19, pady=(4, 5))
         self.goal_entry = ui.entry(goal_row, width=85)
         self.goal_entry.insert(0, str(self.preferences.daily_goal))
         self.goal_entry.pack(side="left", padx=(0, 10))
+        self.goal_entry.bind("<Return>", lambda event: self.apply_goal())
         self.goal_button = ui.button(goal_row, "Apply goal", self.apply_goal, width=96)
         self.goal_button.pack(side="left")
         self.goal_status = ui.label(goal, size=13, colour_pair=ui.MUTED)
         self.goal_status.pack(anchor="w", padx=19, pady=(0, 8))
+
+        shortcuts = ui.card(content)
+        shortcuts.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        ui.label(shortcuts, "Keyboard shortcuts", 17, True).pack(anchor="w", padx=19, pady=(14, 6))
+        keys = ctk.CTkFrame(shortcuts, fg_color="transparent")
+        keys.pack(fill="x", padx=19, pady=(0, 14))
+        for row, (key, action) in enumerate(SHORTCUTS):
+            ui.label(keys, key, 12, True, ui.TEXT, fg_color=ui.FIELD, corner_radius=6,
+                     padx=8).grid(row=row, column=0, sticky="w", pady=3)
+            ui.label(keys, action, 13, colour_pair=ui.MUTED).grid(
+                row=row, column=1, sticky="w", padx=(12, 0))
+
+    def bind_shortcuts(self):
+        self.root.bind("<space>", self.press_primary)
+        for key in ("r", "R"):
+            self.root.bind(f"<Control-{key}>", lambda event: self.press(self.reset_button))
+        for key in ("s", "S"):
+            self.root.bind(f"<Control-{key}>", lambda event: self.press(self.skip_button))
+        for number, name in enumerate(self.pages, start=1):
+            self.root.bind(f"<Control-Key-{number}>", lambda event, name=name: self.show_page(name))
+
+    def press_primary(self, event):
+        """Space starts, pauses or resumes, unless the student is typing."""
+        if isinstance(event.widget, tk.Entry):
+            return None
+        for control in (self.start_button, self.pause_button, self.resume_button):
+            if self.press(control):
+                break
+        return "break"
+
+    def press(self, control):
+        """Run a timer control only when it is visible and enabled."""
+        if control.winfo_manager() and control.cget("state") == "normal":
+            control.invoke()
+            return True
+        return False
 
     def set_theme(self, theme):
         self.preferences = replace(self.preferences, theme=theme)
@@ -262,6 +367,11 @@ class FocusTimeApp:
         self.progress.draw()
         self.analytics.render()
         self.appearance_status.configure(text=self.save_preferences("Theme saved."))
+
+    def toggle_behaviour(self, name):
+        enabled = bool(self.behaviour_switches[name].get())
+        self.preferences = replace(self.preferences, **{name: enabled})
+        self.behaviour_status.configure(text=self.save_preferences("Saved."))
 
     def apply_goal(self):
         try:
@@ -305,7 +415,15 @@ class FocusTimeApp:
             self.subject_entry.focus_set()
         self.refresh()
 
+    def apply_preset(self, minutes):
+        for field, value in zip(self.duration_entries, minutes):
+            field.delete(0, "end")
+            field.insert(0, str(value))
+        self.apply_durations()
+
     def apply_durations(self):
+        if self.apply_button.cget("state") == "disabled":
+            return
         try:
             study, short, long = [parse_minutes(field.get()) for field in self.duration_entries]
             for minutes in (study, short, long):
@@ -319,9 +437,54 @@ class FocusTimeApp:
             self.preferences = replace(self.preferences, study=study,
                                        short_break=short, long_break=long)
             self.settings_feedback = self.save_preferences("Durations applied.")
+        self.mark_preset()
         self.refresh()
 
+    def mark_preset(self):
+        current = (self.cycle.study_minutes, self.cycle.short_break_minutes,
+                   self.cycle.long_break_minutes)
+        for minutes, control in self.preset_buttons.items():
+            chosen = minutes == current
+            control.configure(fg_color=ui.SELECTED if chosen else ui.FIELD,
+                              text_color=ui.ACCENT if chosen else ui.TEXT,
+                              border_color=ui.ACCENT if chosen else ui.BORDER)
+
+    def study_completed(self, subject, minutes):
+        if self.history is not None:
+            self.record_session(subject, minutes)
+        self.finished.append("study")
+
+    def break_completed(self):
+        self.finished.append("break")
+
+    def countdown_finished(self, kind):
+        """Alert the student and, if they chose it, start the next countdown."""
+        if self.closing:
+            return
+        if self.preferences.sound:
+            ui.play_alert(self.root)
+        if self.preferences.bring_to_front:
+            self.bring_to_front()
+        if kind == "study" and self.preferences.auto_start_breaks:
+            self.cycle.start_break()
+        elif kind == "break" and self.preferences.auto_start_study:
+            self.cycle.start_study()
+
+    def bring_to_front(self):
+        state = self.root.state()
+        if state == "withdrawn":
+            return
+        if state == "iconic":
+            self.root.deiconify()
+        self.root.lift()
+        # Staying on top briefly lifts the window above the app in use.
+        self.root.attributes("-topmost", True)
+        self.root.after(400, self.root.attributes, "-topmost", False)
+
     def refresh(self):
+        self.cycle.phase  # Notice a countdown that reached 00:00.
+        while self.finished:
+            self.countdown_finished(self.finished.pop(0))
         phase = self.cycle.phase
         state = self.cycle.timer_state
         timer = self.cycle.timer
@@ -337,6 +500,22 @@ class FocusTimeApp:
         mode = self.cycle.mode_label
         if mode != self.mode_label.cget("text"):
             self.mode_label.configure(text=mode)
+        kind = self.cycle.countdown_kind
+        if kind != self.last_kind:
+            ink, soft = ui.MODE_STYLES[kind]
+            self.progress.set_ink(ink)
+            self.mode_label.configure(text_color=ink, fg_color=soft)
+            self.last_kind = kind
+        if state in ("running", "paused"):
+            caption = "Paused" if state == "paused" else mode
+            window_title = f"{display} · {caption} — FocusTime"
+        elif phase == "break_suggested":
+            window_title = f"{mode} — FocusTime"
+        else:
+            window_title = "FocusTime"
+        if window_title != self.window_title:
+            self.root.title(window_title)
+            self.window_title = window_title
         if self.current_page != "Dashboard" and phase != "ready":
             caption = f"Paused {mode.lower()}" if state == "paused" else mode
             timer_text = f"{caption}  ·  {display}   ›"
@@ -347,12 +526,17 @@ class FocusTimeApp:
         elif self.timer_link.winfo_manager():
             self.timer_link.grid_forget()
         completed = self.cycle.completed_in_cycle
-        if completed != self.last_count:
+        current = completed if phase == "studying" else None
+        if (completed, current) != self.last_count:
             self.cycle_label.configure(text=f"{completed} of 4 study sessions complete")
             for index, block in enumerate(self.segments):
-                block.configure(fg_color=ui.SELECTED if index < completed else ui.FIELD,
-                                text_color=ui.ACCENT if index < completed else ui.MUTED)
-            self.last_count = completed
+                if index < completed:
+                    block.configure(text="✓", fg_color=ui.ACCENT, text_color=ui.ON_ACCENT)
+                elif index == current:
+                    block.configure(text=str(index + 1), fg_color=ui.SELECTED, text_color=ui.ACCENT)
+                else:
+                    block.configure(text=str(index + 1), fg_color=ui.FIELD, text_color=ui.MUTED)
+            self.last_count = (completed, current)
 
         on_break = phase in ("break_suggested", "on_break")
         start_text = "Start break" if on_break else "Start study"
@@ -378,6 +562,7 @@ class FocusTimeApp:
             (self.subject_entry, phase == "ready"),
             (self.apply_button, can_edit_durations),
             *((field, can_edit_durations) for field in self.duration_entries),
+            *((preset, can_edit_durations) for preset in self.preset_buttons.values()),
         )
         for widget, enabled in availability:
             target_state = "normal" if enabled else "disabled"
@@ -436,6 +621,7 @@ class FocusTimeApp:
         self.history_error = has_error
         self.loaded_on = today
         self.update_daily_goal()
+        self.progress_stats.show(sessions, has_error, today)
         self.recent_subjects.show(sessions, has_error, self.cycle.phase == "ready")
         self.analytics.set_sessions(sessions, has_error)
         self.history_view.show(sessions, has_error)
@@ -451,6 +637,39 @@ class FocusTimeApp:
             self.feedback = "Study history saved."
         self.refresh()
 
+    def remove_session(self, session):
+        when = f"{session.completed_on:%d %b %Y}"
+        question = (f"Remove {format_minutes(session.minutes)} of {session.subject} "
+                    f"from {when}?\n\nThis cannot be undone.")
+        if not messagebox.askyesno("Remove session", question, parent=self.root):
+            return
+        try:
+            self.history.delete(session.session_id)
+        except (OSError, ValueError):
+            message = "The session could not be removed."
+        else:
+            message = f"Removed {session.subject} from {when}."
+        self.reload_history()
+        self.history_view.set_message(message)
+
+    def export_history(self):
+        name = filedialog.asksaveasfilename(
+            parent=self.root, title="Export study history", defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile=f"focustime-history-{date.today().isoformat()}.csv",
+        )
+        if not name:
+            return
+        path = Path(name)
+        try:
+            export_csv(self.sessions, path)
+        except OSError:
+            message = "The history could not be exported."
+        else:
+            count = len(self.sessions)
+            message = f"Exported {count} session{'' if count == 1 else 's'} to {path.name}."
+        self.history_view.set_message(message)
+
     def tick(self):
         """Refresh the timer and schedule one callback for its next refresh."""
         self.refresh()
@@ -461,12 +680,15 @@ class FocusTimeApp:
     def close(self):
         if self.update_id is None:
             return
-        # Check for a study that ended since the previous refresh.
+        # Check for a study that ended since the previous refresh, without
+        # sounding an alert or starting another countdown while closing.
+        self.closing = True
         self.refresh()
         if self.pending_sessions and not self.save_pending_sessions():
             if not messagebox.askyesno("Unsaved study history",
                                        "Close with unsaved study history?",
                                        parent=self.root):
+                self.closing = False
                 return
         self.root.after_cancel(self.update_id)
         self.update_id = None

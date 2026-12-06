@@ -234,6 +234,38 @@ class TestPomodoroCycle(unittest.TestCase):
         self.assertEqual(self.cycle.study_minutes, 1)
         self.assertEqual(self.cycle.display(), "01:00")
 
+    def test_countdown_kind_names_study_and_each_break(self):
+        self.assertEqual(self.cycle.countdown_kind, "study")
+        self._finish_one_study()
+        self.assertEqual(self.cycle.countdown_kind, "short_break")
+        self.cycle.start_break()
+        self.assertEqual(self.cycle.countdown_kind, "short_break")
+        self.cycle.skip_break()
+        self.assertEqual(self.cycle.countdown_kind, "study")
+        self.cycle.set_subject("Artificial Intelligence")
+        for _ in range(3):
+            self.cycle.start_study()
+            self.clock.advance(60)
+            if self.cycle.completed_in_cycle < 4:
+                self.cycle.skip_break()
+        self.assertEqual(self.cycle.countdown_kind, "long_break")
+
+    def test_break_completed_callback_runs_only_when_a_break_reaches_zero(self):
+        finished = []
+        self.cycle.on_break_completed = lambda: finished.append(self.cycle.phase)
+        self._finish_one_study()
+        self.cycle.start_break()
+        self.clock.advance(60)
+        self.assertEqual(self.cycle.phase, "on_break")
+        self.cycle.skip_break()
+        self.assertEqual(finished, [])
+        self.cycle.start_study()
+        self.clock.advance(60)
+        self.cycle.start_break()
+        self.clock.advance(2 * 60)
+        self.assertEqual(self.cycle.phase, "ready")
+        self.assertEqual(len(finished), 1)
+
     def _finish_one_study(self):
         self.cycle.set_subject("Python Programming")
         self.assertTrue(self.cycle.start_study())

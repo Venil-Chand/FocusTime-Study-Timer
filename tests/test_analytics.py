@@ -3,7 +3,7 @@
 from datetime import date
 import unittest
 
-from analytics import period_report, study_totals
+from analytics import period_report, study_streak, study_totals, week_totals
 from history import StudySession
 
 
@@ -54,3 +54,38 @@ class TestStudyTotals(unittest.TestCase):
         march = period_report(sessions, today, today, True)
         self.assertEqual(march["minutes"], 0)
         self.assertEqual(march["trend"][-2:], [("Feb '24", 45), ("Mar '24", 0)])
+
+
+class TestProgressInsights(unittest.TestCase):
+    def test_streak_counts_consecutive_study_days(self):
+        today = date(2026, 3, 2)
+        sessions = [
+            StudySession("Maths", 25, date(2026, 2, 20)),
+            StudySession("Maths", 25, date(2026, 2, 21)),
+            StudySession("Maths", 25, date(2026, 2, 22)),
+            StudySession("Maths", 25, date(2026, 2, 23)),
+            StudySession("Python", 25, date(2026, 2, 28)),
+            StudySession("Python", 10, date(2026, 3, 1)),
+            StudySession("Maths", 15, date(2026, 3, 1)),
+            StudySession("Maths", 30, date(2026, 3, 2)),
+            StudySession("Maths", 30, date(2026, 3, 9)),
+        ]
+        self.assertEqual(study_streak(sessions, today), (3, 4))
+
+    def test_streak_stays_alive_until_the_end_of_today(self):
+        sessions = [StudySession("Maths", 25, date(2026, 3, 1))]
+        self.assertEqual(study_streak(sessions, date(2026, 3, 2)), (1, 1))
+        self.assertEqual(study_streak(sessions, date(2026, 3, 3)), (0, 1))
+        self.assertEqual(study_streak([], date(2026, 3, 3)), (0, 0))
+
+    def test_week_totals_start_on_monday_and_ignore_future_dates(self):
+        today = date(2026, 12, 3)  # Thursday
+        sessions = [
+            StudySession("Maths", 20, date(2026, 11, 30)),  # Monday this week
+            StudySession("Maths", 40, date(2026, 12, 3)),
+            StudySession("Maths", 90, date(2026, 12, 4)),   # tomorrow
+            StudySession("Python", 30, date(2026, 11, 29)),  # Sunday last week
+            StudySession("Python", 15, date(2026, 11, 23)),  # Monday last week
+            StudySession("Python", 50, date(2026, 11, 22)),  # two weeks ago
+        ]
+        self.assertEqual(week_totals(sessions, today), (60, 45))

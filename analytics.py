@@ -74,6 +74,41 @@ def period_report(sessions, today, selected, by_month, subject=None):
     }
 
 
+def study_streak(sessions, today):
+    """Return (current, best) runs of days in a row with a completed session.
+
+    Today's streak stays alive until the end of today, so a student who
+    studied yesterday but not yet today still sees their streak.
+    """
+    days = sorted({session.completed_on for session in sessions
+                   if session.completed_on <= today})
+    best = run = 0
+    previous = None
+    for day in days:
+        run = run + 1 if previous is not None and (day - previous).days == 1 else 1
+        best = max(best, run)
+        previous = day
+    current = run if previous is not None and (today - previous).days <= 1 else 0
+    return current, best
+
+
+def week_totals(sessions, today):
+    """Return study minutes for this week so far and all of last week.
+
+    Weeks start on Monday.
+    """
+    monday = today - timedelta(days=today.weekday())
+    previous_monday = monday - timedelta(days=7)
+    this_week = last_week = 0
+    for session in sessions:
+        day = session.completed_on
+        if monday <= day <= today:
+            this_week += session.minutes
+        elif previous_monday <= day < monday:
+            last_week += session.minutes
+    return this_week, last_week
+
+
 def format_minutes(minutes):
     hours, remainder = divmod(minutes, 60)
     return f"{hours}h {remainder:02d}m" if hours else f"{remainder} min"

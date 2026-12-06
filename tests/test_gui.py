@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import tkinter as tk
 import unittest
 from unittest.mock import patch
@@ -14,15 +15,22 @@ from main import FocusTimeApp
 from pomodoro import PomodoroCycle
 from preferences import Preferences
 from tests.test_pomodoro import FakeClock
+import ui
 
 
-class TestFocusTimeApp(unittest.TestCase):
+class AppTestCase(unittest.TestCase):
+    """Open a hidden FocusTime window with a fake clock and temporary files."""
+
     def setUp(self):
         try:
             self.root = ctk.CTk()
         except tk.TclError as error:
             self.skipTest(f"Tk window unavailable: {error}")
         self.root.withdraw()
+        # Keep the test run quiet: record alert sounds instead of playing them.
+        sound = patch("ui.play_alert")
+        self.play_alert = sound.start()
+        self.addCleanup(sound.stop)
         self.clock = FakeClock()
         cycle = PomodoroCycle(clock=self.clock, study_minutes=1,
                               short_break_minutes=2, long_break_minutes=3)
@@ -39,6 +47,8 @@ class TestFocusTimeApp(unittest.TestCase):
         self.root.after(130, done.set, True)
         self.root.wait_variable(done)
 
+
+class TestFocusTimeApp(AppTestCase):
     def test_study_controls_and_single_scheduled_callback(self):
         app = self.app
         self.assertEqual(app.countdown.cget("text"), "01:00")
@@ -254,7 +264,7 @@ class TestFocusTimeApp(unittest.TestCase):
         self.assertEqual(self.app.daily_goal_card.time.cget("text"), "30 min")
         self.assertEqual(self.app.daily_goal_card.sessions.cget("text"), "1 session completed today")
         self.assertEqual(self.app.history_view.total.cget("text"), "45 min")
-        self.assertEqual(self.app.history_view.rows[0].cget("text"), "Maths")
+        self.assertEqual(self.app.history_view.entries[0][1].cget("text"), "Maths")
         self.app.goal_entry.delete(0, "end")
         self.app.goal_entry.insert(0, "60")
         self.app.goal_button.invoke()
@@ -291,3 +301,143 @@ class TestFocusTimeApp(unittest.TestCase):
             self.assertEqual(visible, ["Dashboard"])
         finally:
             ctk.set_widget_scaling(1.0)
+
+
+class TestFocusTimeFeatures(AppTestCase):
+    """Alerts, automatic starts, shortcuts and the dashboard and history tools."""
+
+    def finish_study(self, subject="Maths"):
+        self.app.subject.set(subject)
+        self.app.start_button.invoke()
+        self.clock.advance(60)
+        self.app.refresh()
+
+    def test_finished_countdowns_alert_and_can_start_the_next_one(self):
+        app = self.app
+        self.finish_study()
+        self.assertEqual(self.play_alert.call_count, 1)
+        self.assertEqual(app.cycle.phase, "break_suggested")
+        app.skip_button.invoke()
+        for name in ("auto_start_breaks", "auto_start_study", "sound"):
+            app.behaviour_switches[name].toggle()
+        self.finish_study()
+        self.assertEqual((app.cycle.phase, app.cycle.timer_state), ("on_break", "running"))
+        self.assertEqual(self.play_alert.call_count, 1)
+        self.clock.advance(120)
+        app.refresh()
+        self.assertEqual((app.cycle.phase, app.cycle.timer_state), ("studying", "running"))
+        self.assertEqual(app.cycle.subject, "Maths")
+        saved, error = Preferences.load(self.settings_file)
+        self.assertFalse(error)
+        self.assertEqual((saved.sound, saved.auto_start_breaks, saved.auto_start_study),
+                         (False, True, True))
+
+    def test_skipping_a_break_does_not_alert_or_auto_start_study(self):
+        self.app.behaviour_switches["auto_start_study"].toggle()
+        self.finish_study()
+        self.app.start_button.invoke()
+        self.app.skip_button.invoke()
+        self.assertEqual(self.app.cycle.phase, "ready")
+        self.assertEqual(self.play_alert.call_count, 1)
+
+    def test_window_title_ring_and_cycle_follow_the_countdown(self):
+        app = self.app
+        self.assertEqual(self.root.title(), "FocusTime")
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        self.clock.advance(15)
+        app.refresh()
+        self.assertEqual(self.root.title(), "00:45 · Study — FocusTime")
+        self.assertEqual(app.segments[0].cget("fg_color"), ui.SELECTED)
+        app.pause_button.invoke()
+        self.assertEqual(self.root.title(), "00:45 · Paused — FocusTime")
+        self.assertEqual(app.progress.ink, ui.ACCENT)
+        app.resume_button.invoke()
+        self.clock.advance(45)
+        app.refresh()
+        self.assertEqual(self.root.title(), "Short break suggested — FocusTime")
+        self.assertEqual(app.progress.ink, ui.BREAK)
+        self.assertEqual(app.mode_label.cget("fg_color"), ui.BREAK_SOFT)
+        self.assertEqual(app.segments[0].cget("text"), "✓")
+        app.skip_button.invoke()
+        self.assertEqual(app.progress.ink, ui.ACCENT)
+
+    def test_keyboard_shortcuts_control_the_timer_but_not_while_typing(self):
+        app = self.app
+        app.subject.set("Maths")
+        typing = SimpleNamespace(widget=app.subject_entry._entry)
+        self.assertIsNone(app.press_primary(typing))
+        self.assertEqual(app.cycle.phase, "ready")
+        elsewhere = SimpleNamespace(widget=self.root)
+        self.assertEqual(app.press_primary(elsewhere), "break")
+        self.assertEqual(app.cycle.timer_state, "running")
+        app.press_primary(elsewhere)
+        self.assertEqual(app.cycle.timer_state, "paused")
+        app.press_primary(elsewhere)
+        self.assertEqual(app.cycle.timer_state, "running")
+        self.assertFalse(app.press(app.skip_button))
+        self.assertTrue(app.press(app.reset_button))
+        self.assertEqual(app.cycle.phase, "ready")
+        for number in range(1, 5):
+            self.assertTrue(self.root.bind(f"<Control-Key-{number}>"))
+        self.assertTrue(self.root.bind("<Control-r>"))
+        self.assertTrue(self.root.bind("<Control-s>"))
+
+    def test_presets_fill_apply_and_lock_during_a_countdown(self):
+        app = self.app
+        deep_work = app.preset_buttons[(50, 10, 30)]
+        deep_work.invoke()
+        self.assertEqual(app.countdown.cget("text"), "50:00")
+        self.assertEqual([field.get() for field in app.duration_entries], ["50", "10", "30"])
+        self.assertEqual(deep_work.cget("fg_color"), ui.SELECTED)
+        saved, _ = Preferences.load(self.settings_file)
+        self.assertEqual((saved.study, saved.short_break, saved.long_break), (50, 10, 30))
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        self.assertEqual(app.preset_buttons[(25, 5, 15)].cget("state"), "disabled")
+
+    def test_progress_tiles_show_streak_week_and_total(self):
+        today = date.today()
+        self.history.save("today", StudySession("Maths", 30, today))
+        self.history.save("yesterday", StudySession("Python", 45, today - timedelta(days=1)))
+        self.history.save("old", StudySession("Python", 15, today - timedelta(days=30)))
+        self.app.reload_history()
+        streak, best = self.app.progress_stats.tiles["streak"]
+        self.assertEqual(streak.cget("text"), "2 days")
+        self.assertEqual(best.cget("text"), "Best · 2 days")
+        total, count = self.app.progress_stats.tiles["total"]
+        self.assertEqual((total.cget("text"), count.cget("text")), ("1h 30m", "3 sessions"))
+
+    def test_history_search_remove_and_export(self):
+        today = date.today()
+        self.history.save("maths", StudySession("Maths", 30, today))
+        self.history.save("python", StudySession("Python", 15, today))
+        self.history.save("old", StudySession("Python basics", 20, today - timedelta(days=3)))
+        self.app.reload_history()
+        view = self.app.history_view
+        self.assertEqual(len(view.entries), 3)
+        view.search.insert(0, "PYTH")
+        view.run_search()
+        self.assertEqual(sorted(session.subject for session, *_ in view.entries),
+                         ["Python", "Python basics"])
+        self.assertEqual(view.shown.cget("text"), "2 matching sessions")
+
+        python = next(entry for entry in view.entries if entry[0].subject == "Python")
+        with patch("main.messagebox.askyesno", return_value=False):
+            python[2].invoke()
+        self.assertEqual(len(self.history.load()), 3)
+        with patch("main.messagebox.askyesno", return_value=True):
+            python[2].invoke()
+        self.assertEqual(sorted(session.subject for session in self.history.load()),
+                         ["Maths", "Python basics"])
+        self.assertIn("Removed Python", view.message.cget("text"))
+        self.assertEqual([session.subject for session, *_ in view.entries], ["Python basics"])
+
+        target = self.settings_file.parent / "export.csv"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(target)):
+            view.export_button.invoke()
+        self.assertTrue(target.read_text(encoding="utf-8-sig").startswith("Date,Subject,Minutes"))
+        self.assertEqual(view.message.cget("text"), "Exported 2 sessions to export.csv.")
+        with patch("main.filedialog.asksaveasfilename", return_value=""):
+            view.export_button.invoke()
+        self.assertEqual(view.message.cget("text"), "Exported 2 sessions to export.csv.")

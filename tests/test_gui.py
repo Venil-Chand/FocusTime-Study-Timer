@@ -36,7 +36,7 @@ class AppTestCase(unittest.TestCase):
                               short_break_minutes=2, long_break_minutes=3)
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.history = StudyHistory(folder.name)
+        self.history = StudyHistory(Path(folder.name) / "history")
         self.settings_file = Path(folder.name) / "preferences.json"
         self.app = FocusTimeApp(self.root, cycle, self.history, self.settings_file)
         self.addCleanup(self.app.close)
@@ -441,3 +441,27 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.filedialog.asksaveasfilename", return_value=""):
             view.export_button.invoke()
         self.assertEqual(view.message.cget("text"), "Exported 2 sessions to export.csv.")
+
+    def test_refresh_updates_remove_after_a_history_record_is_replaced(self):
+        self.history.save("original", StudySession("Maths", 25, date.today()))
+        self.app.reload_history()
+        self.history.record_path("original").rename(self.history.record_path("replacement"))
+        self.app.reload_history()
+        view = self.app.history_view
+        with patch("main.messagebox.askyesno", return_value=True):
+            view.entries[0][2].invoke()
+        self.assertEqual(self.history.load(), [])
+        self.assertEqual(view.total.cget("text"), "0 min")
+
+    def test_unreadable_history_shows_unavailable_until_refresh_succeeds(self):
+        view = self.app.history_view
+        self.assertEqual(view.total.cget("text"), "0 min")
+        self.history.folder.touch()
+        self.app.reload_history()
+        self.assertEqual(view.total.cget("text"), "Unavailable")
+        self.assertEqual(self.app.analytics.summary.cget("text"), "History unavailable")
+        self.history.folder.unlink()
+        self.history.save("recovered", StudySession("Maths", 25, date.today()))
+        self.app.reload_history()
+        self.assertEqual(view.total.cget("text"), "25 min")
+        self.assertIn("25 min", self.app.analytics.summary.cget("text"))

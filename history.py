@@ -30,8 +30,11 @@ class StudyHistory:
 
     def load(self):
         sessions = []
-        paths = sorted(self.folder.glob("*.json"),
-                       key=lambda path: path.stat().st_mtime_ns, reverse=True)
+        try:
+            paths = [path for path in self.folder.iterdir() if path.suffix.lower() == ".json"]
+        except FileNotFoundError:
+            return []  # The first completed session creates the history folder.
+        paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
         for path in paths:
             data = json.loads(path.read_text(encoding="utf-8"))
             sessions.append(StudySession(data["subject"], data["minutes"],

@@ -615,7 +615,10 @@ class FocusTimeApp:
             sessions, has_error = [], True
         else:
             has_error = False
-        if (sessions, has_error, today) == (self.sessions, self.history_error, self.loaded_on):
+        # Equal study totals can come from different records. Remove must use
+        # the current record IDs even when their dates, subjects and minutes match.
+        if ((sessions, has_error, today) == (self.sessions, self.history_error, self.loaded_on)
+                and all(new.session_id == old.session_id for new, old in zip(sessions, self.sessions))):
             return
         self.sessions = sessions
         self.history_error = has_error

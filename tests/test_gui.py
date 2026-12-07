@@ -490,6 +490,48 @@ class TestFocusTimeFeatures(AppTestCase):
         self.assertEqual(self.history.load(), [])
         self.assertEqual(view.total.cget("text"), "0 min")
 
+    def test_history_can_browse_past_fifty_sessions_in_date_order(self):
+        today = date.today()
+        for age in range(51):
+            self.history.save(str(age), StudySession("Biology", 1, today - timedelta(days=age)))
+        self.app.reload_history()
+        view = self.app.history_view
+        def visible_dates():
+            return [session.completed_on for session, *_ in view.entries]
+
+        first_page = [today - timedelta(days=age) for age in range(50)]
+        self.assertEqual(visible_dates(), first_page)
+        self.assertEqual(view.shown.cget("text"), "Showing 1–50 of 51")
+        self.assertEqual(view.newer.cget("state"), "disabled")
+        view.older.invoke()
+        self.assertEqual(visible_dates(), [today - timedelta(days=50)])
+        self.assertEqual(view.shown.cget("text"), "Showing 51 of 51")
+        self.assertEqual(view.older.cget("state"), "disabled")
+        self.assertEqual(view.total.cget("text"), "51 min")
+        view.newer.invoke()
+        self.assertEqual(visible_dates(), first_page)
+
+    def test_history_search_and_deletion_keep_the_page_in_range(self):
+        view = self.app.history_view
+        today = date.today()
+        with patch.object(view, "PAGE_SIZE", 2):
+            for age, name in enumerate(["Music", "Maths", "Music", "Maths", "Maths"]):
+                self.history.save(str(age), StudySession(name, 10, today - timedelta(days=age)))
+            self.app.reload_history()
+            view.older.invoke()
+            view.older.invoke()
+            view.search.insert(0, "math")
+            view.run_search()
+            self.assertEqual(view.shown.cget("text"), "Showing 1–2 of 3")
+            view.older.invoke()
+            self.assertEqual([session.session_id for session, *_ in view.entries], ["4"])
+            with patch("main.messagebox.askyesno", return_value=True):
+                view.entries[0][2].invoke()
+            self.assertEqual([session.session_id for session, *_ in view.entries], ["1", "3"])
+            self.assertEqual(view.shown.cget("text"), "2 matching sessions")
+            self.assertFalse(view.pager.winfo_manager())
+            self.assertEqual(view.total.cget("text"), "40 min")
+
     def test_unreadable_history_shows_unavailable_until_refresh_succeeds(self):
         view = self.app.history_view
         self.assertEqual(view.total.cget("text"), "0 min")

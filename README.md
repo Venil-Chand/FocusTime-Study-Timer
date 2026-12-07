@@ -66,7 +66,9 @@ Press Tab to move between controls and Space or Enter to use the one that is hig
 
 Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move one day or month at a time, or enter a date and select **Go**. The trend ends at the selected day or month and covers up to seven days or six months. The summary and subject breakdown cover the selected day or calendar month. The subject filter applies to both charts and the summary. Hover over a bar to see its value.
 
-**History** groups the latest 50 completed sessions by day, with each day's total, and shows the total time across all saved sessions. Type in **Search subjects** to show only matching subjects. **Remove** deletes a session saved by mistake after you confirm. **Export CSV** saves every session to a spreadsheet file with the date, subject and minutes. FocusTime assigns each record to the local date on which it detects completion. Pauses, breaks, and reset countdowns add no study minutes.
+**History** groups completed sessions by day, newest first. Use **Older** and **Newer** to browse 50 sessions at a time. **Search subjects** searches across the full history and takes you to the first page of matches. Each day’s heading includes all matching sessions for that day, even when they span two pages. The total at the top covers all saved sessions.
+
+**Remove** deletes a session saved by mistake after you confirm. **Export CSV** saves every session to a spreadsheet file with the date, subject and minutes. FocusTime assigns each record to the local date on which it detects completion. Pauses, breaks, and reset countdowns add no study minutes.
 
 FocusTime stores one JSON file per completed session in `~/.focustime/history` and saves settings in `~/.focustime/preferences.json`. Keep the `.focustime` folder to retain both when moving to another computer.
 

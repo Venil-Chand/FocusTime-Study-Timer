@@ -74,6 +74,21 @@ class TestStudyTimer(unittest.TestCase):
         self.assertEqual(self.timer.seconds_left(), 6)
         self.assertEqual(self.timer.state, "paused")
 
+    def test_pause_at_the_deadline_never_leaves_zero_seconds_paused(self):
+        # Consecutive clock reads straddle the deadline.
+        readings = iter([0.0, 9.999, 10.001])
+        timer = StudyTimer(10, clock=lambda: next(readings))
+        timer.start()
+        if timer.pause():
+            self.assertGreater(timer.seconds_left(), 0)
+        else:
+            self.assertEqual(timer.state, "finished")
+
+        self.timer.start()
+        self.clock.advance(10)
+        self.assertFalse(self.timer.pause())
+        self.assertEqual(self.timer.state, "finished")
+
     def test_resume_continues_from_the_paused_time(self):
         self.timer.start()
         self.clock.advance(4)

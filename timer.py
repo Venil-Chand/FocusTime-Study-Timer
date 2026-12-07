@@ -68,7 +68,7 @@ class StudyTimer:
         This checks the clock first. If the deadline has passed, the state
         changes from running to finished even when no button was pressed.
         """
-        self._finish_if_time_is_up()
+        self._remaining_seconds()
         return self._state
 
     def seconds_left(self):
@@ -81,11 +81,7 @@ class StudyTimer:
         the answer is still based on the clock. Asking for the time also
         marks the timer finished once the deadline has passed.
         """
-        self._finish_if_time_is_up()
-        exact_seconds = self._exact_seconds_left()
-        if exact_seconds <= 0:
-            return 0
-        return math.ceil(exact_seconds)
+        return math.ceil(self._remaining_seconds())
 
     def display(self):
         """Remaining time as MM:SS."""
@@ -107,10 +103,11 @@ class StudyTimer:
 
     def pause(self):
         """Freeze the remaining time. Returns False if nothing is running."""
-        if self.state != "running":
+        remaining = self._remaining_seconds()
+        if self._state != "running":
             return False
 
-        self._seconds_left_when_paused = self._exact_seconds_left()
+        self._seconds_left_when_paused = remaining
         self._segment_started_at = None
         self._state = "paused"
         return True
@@ -130,23 +127,16 @@ class StudyTimer:
         self._segment_started_at = None
         self._state = "ready"
 
-    def _finish_if_time_is_up(self):
-        """Switch a running timer to finished when the deadline has passed."""
-        if self._state != "running":
-            return
-
-        if self._exact_seconds_left() <= 0:
-            self._seconds_left_when_paused = 0.0
-            self._segment_started_at = None
-            self._state = "finished"
-
-    def _exact_seconds_left(self):
-        """Return the precise remaining time, including fractions of a second.
-
-        This method does not change the state. state() decides when to finish.
-        """
+    def _remaining_seconds(self):
+        """Use one clock reading for both the remaining time and expiry."""
         if self._state != "running":
             return self._seconds_left_when_paused
 
         elapsed = self._clock() - self._segment_started_at
-        return self._seconds_left_when_paused - elapsed
+        remaining = self._seconds_left_when_paused - elapsed
+        if remaining > 0:
+            return remaining
+        self._seconds_left_when_paused = 0.0
+        self._segment_started_at = None
+        self._state = "finished"
+        return 0.0

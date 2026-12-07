@@ -134,7 +134,7 @@ class RecentSubjects(ctk.CTkFrame):
 class HistoryView:
     """Saved sessions grouped by day, with search, export and remove."""
 
-    LIMIT = 50
+    PAGE_SIZE = 50
 
     def __init__(self, content, refresh_history, remove_session, export_sessions):
         self.sessions = []
@@ -142,6 +142,8 @@ class HistoryView:
         self.remove_session = remove_session
         self.root = content.winfo_toplevel()
         self.pending_search = None
+        self.page = 0
+        self.query = ""
 
         overview = ui.card(content)
         overview.pack(fill="x", pady=(0, 12))
@@ -169,8 +171,15 @@ class HistoryView:
         self.search = ui.entry(heading, width=190, placeholder_text="Search subjects")
         self.search.pack(side="right")
         self.search.bind("<KeyRelease>", self.schedule_search)
-        self.shown = ui.label(self.list_card, size=12, colour_pair=ui.MUTED)
-        self.shown.pack(anchor="w", padx=18, pady=(0, 6))
+        page_row = ctk.CTkFrame(self.list_card, fg_color="transparent")
+        page_row.pack(fill="x", padx=18, pady=(0, 6))
+        self.shown = ui.label(page_row, size=12, colour_pair=ui.MUTED)
+        self.shown.pack(side="left")
+        self.pager = ctk.CTkFrame(page_row, fg_color="transparent")
+        self.newer = ui.button(self.pager, "Newer", lambda: self.move_page(-1), width=70)
+        self.older = ui.button(self.pager, "Older", lambda: self.move_page(1), width=70)
+        self.newer.pack(side="left", padx=(0, 6))
+        self.older.pack(side="left")
         self.body = ctk.CTkFrame(self.list_card, fg_color="transparent")
         self.body.pack(fill="x", padx=12, pady=(0, 12))
         self.body.grid_columnconfigure(0, weight=1)
@@ -204,14 +213,31 @@ class HistoryView:
         self.pending_search = None
         self.render()
 
+    def move_page(self, step):
+        self.page += step
+        self.render()
+
     def render(self):
         for widget in self.widgets:
             widget.destroy()
         self.widgets.clear()
         self.entries.clear()
         query = self.search.get().strip()
+        if self.query != query.casefold():
+            self.query = query.casefold()
+            self.page = 0
         matches = [session for session in self.sessions
-                   if query.casefold() in session.subject.casefold()]
+                   if self.query in session.subject.casefold()]
+        last_page = max(0, (len(matches) - 1) // self.PAGE_SIZE)
+        self.page = max(0, min(self.page, last_page))
+        start = self.page * self.PAGE_SIZE
+        stop = min(start + self.PAGE_SIZE, len(matches))
+        if last_page:
+            self.pager.pack(side="right")
+            self.newer.configure(state="normal" if self.page > 0 else "disabled")
+            self.older.configure(state="normal" if self.page < last_page else "disabled")
+        else:
+            self.pager.pack_forget()
         if self.has_error:
             empty, shown = "Study history could not be read.", ""
         elif not self.sessions:
@@ -220,9 +246,10 @@ class HistoryView:
             empty, shown = f"No sessions match “{query}”.", ""
         else:
             empty = None
-            shown = (f"Showing the latest {self.LIMIT} of {len(matches)}" if len(matches) > self.LIMIT
-                     else plural(len(matches), "matching session") if query
-                     else "Newest first")
+            shown = plural(len(matches), "matching session") if query else "Newest first"
+            if last_page:
+                page_range = str(stop) if start + 1 == stop else f"{start + 1}–{stop}"
+                shown = f"Showing {page_range} of {len(matches)}"
         self.shown.configure(text=shown)
         if empty is not None:
             self.add(ui.label(self.body, empty, colour_pair=ui.MUTED),
@@ -235,7 +262,7 @@ class HistoryView:
             day_count[session.completed_on] += 1
         latest = sorted(matches, key=lambda session: session.completed_on, reverse=True)
         row = 0
-        for day, group in groupby(latest[:self.LIMIT], key=lambda session: session.completed_on):
+        for day, group in groupby(latest[start:stop], key=lambda session: session.completed_on):
             header = ctk.CTkFrame(self.body, fg_color=ui.FIELD, corner_radius=8)
             self.add(header, row=row, column=0, columnspan=3, sticky="ew",
                      pady=(10 if row else 0, 4))

@@ -36,7 +36,7 @@ class AppTestCase(unittest.TestCase):
                               short_break_minutes=2, long_break_minutes=3)
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.history = StudyHistory(folder.name)
+        self.history = StudyHistory(Path(folder.name) / "history")
         self.settings_file = Path(folder.name) / "preferences.json"
         self.app = FocusTimeApp(self.root, cycle, self.history, self.settings_file)
         self.addCleanup(self.app.close)
@@ -396,6 +396,43 @@ class TestFocusTimeFeatures(AppTestCase):
         app.start_button.invoke()
         self.assertEqual(app.preset_buttons[(25, 5, 15)].cget("state"), "disabled")
 
+    def test_keyboard_focus_follows_timer_actions_in_the_window(self):
+        app = self.app
+        self.root.deiconify()
+        self.root.update()
+        app.subject_entry.focus_force()
+        self.root.update()
+
+        def send_key(key):
+            self.root.focus_get().event_generate(f"<{key}>")
+            self.root.update()
+
+        app.subject.set("Maths")
+        send_key("space")
+        self.assertEqual(app.subject.get().strip(), "Maths")
+        self.assertIn(" ", app.subject.get())
+        self.assertEqual(app.cycle.phase, "ready")
+        send_key("Return")
+        self.assertEqual(app.cycle.timer_state, "running")
+        send_key("space")
+        self.assertEqual(app.cycle.timer_state, "paused")
+        send_key("Return")
+        self.assertEqual(app.cycle.timer_state, "running")
+        self.clock.advance(60)
+        app.refresh()
+        self.root.update()
+        send_key("Return")
+        self.assertEqual(app.cycle.phase, "on_break")
+        tk.Misc.focus_set(app.skip_button)
+        send_key("Return")
+        self.assertEqual(app.cycle.phase, "ready")
+        app.subject.set("")
+        tk.Misc.focus_set(app.recent_subjects.buttons[0])
+        send_key("Return")
+        self.assertEqual(app.subject.get(), "Maths")
+        send_key("Return")
+        self.assertEqual(app.cycle.phase, "studying")
+
     def test_progress_tiles_show_streak_week_and_total(self):
         today = date.today()
         self.history.save("today", StudySession("Maths", 30, today))
@@ -441,3 +478,27 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.filedialog.asksaveasfilename", return_value=""):
             view.export_button.invoke()
         self.assertEqual(view.message.cget("text"), "Exported 2 sessions to export.csv.")
+
+    def test_refresh_updates_remove_after_a_history_record_is_replaced(self):
+        self.history.save("original", StudySession("Maths", 25, date.today()))
+        self.app.reload_history()
+        self.history.record_path("original").rename(self.history.record_path("replacement"))
+        self.app.reload_history()
+        view = self.app.history_view
+        with patch("main.messagebox.askyesno", return_value=True):
+            view.entries[0][2].invoke()
+        self.assertEqual(self.history.load(), [])
+        self.assertEqual(view.total.cget("text"), "0 min")
+
+    def test_unreadable_history_shows_unavailable_until_refresh_succeeds(self):
+        view = self.app.history_view
+        self.assertEqual(view.total.cget("text"), "0 min")
+        self.history.folder.touch()
+        self.app.reload_history()
+        self.assertEqual(view.total.cget("text"), "Unavailable")
+        self.assertEqual(self.app.analytics.summary.cget("text"), "History unavailable")
+        self.history.folder.unlink()
+        self.history.save("recovered", StudySession("Maths", 25, date.today()))
+        self.app.reload_history()
+        self.assertEqual(view.total.cget("text"), "25 min")
+        self.assertIn("25 min", self.app.analytics.summary.cget("text"))

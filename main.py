@@ -239,7 +239,7 @@ class FocusTimeApp:
             self.subject.set(subject)
             self.feedback = ""
             self.refresh()
-            self.start_button.focus_set()
+            tk.Misc.focus_set(self.start_button)
 
     def build_settings(self):
         content = self.scroll_page("Settings")
@@ -550,6 +550,7 @@ class FocusTimeApp:
             (self.reset_button, state in ("running", "paused"), 1),
             (self.skip_button, on_break, 2),
         )
+        retired_controls = []
         for control, enabled, column in actions:
             target = "normal" if enabled else "disabled"
             if control.cget("state") != target:
@@ -557,6 +558,7 @@ class FocusTimeApp:
             if enabled and not control.winfo_manager():
                 control.grid(row=0, column=column, sticky="ew", padx=(8 if column else 0, 0))
             elif not enabled and control.winfo_manager():
+                retired_controls.append(control)
                 control.grid_forget()
         availability = (
             (self.subject_entry, phase == "ready"),
@@ -568,10 +570,19 @@ class FocusTimeApp:
             target_state = "normal" if enabled else "disabled"
             if widget.cget("state") != target_state:
                 widget.configure(state=target_state)
-                if widget is self.apply_button:
+                if widget is self.subject_entry and not enabled:
+                    retired_controls.append(widget)
+                elif widget is self.apply_button:
                     widget.configure(fg_color=ui.ACCENT if enabled else ui.FIELD,
                                      hover_color=ui.ACCENT_HOVER if enabled else ui.SELECTED,
                                      text_color=ui.ON_ACCENT if enabled else ui.TEXT)
+        if retired_controls and self.current_page == "Dashboard":
+            focused = self.root.focus_get()
+            if focused in retired_controls or getattr(focused, "master", None) in retired_controls:
+                primary = next((control for control, enabled, column in actions
+                                if enabled and column == 0), self.root)
+                # Keyboard bindings are on the button frame, not its inner label.
+                tk.Misc.focus_set(primary)
         self.recent_subjects.set_enabled(phase == "ready")
         self.settings_status.configure(
             text=self.settings_feedback if can_edit_durations

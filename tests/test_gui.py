@@ -396,6 +396,43 @@ class TestFocusTimeFeatures(AppTestCase):
         app.start_button.invoke()
         self.assertEqual(app.preset_buttons[(25, 5, 15)].cget("state"), "disabled")
 
+    def test_keyboard_focus_follows_timer_actions_in_the_window(self):
+        app = self.app
+        self.root.deiconify()
+        self.root.update()
+        app.subject_entry.focus_force()
+        self.root.update()
+
+        def send_key(key):
+            self.root.focus_get().event_generate(f"<{key}>")
+            self.root.update()
+
+        app.subject.set("Maths")
+        send_key("space")
+        self.assertEqual(app.subject.get().strip(), "Maths")
+        self.assertIn(" ", app.subject.get())
+        self.assertEqual(app.cycle.phase, "ready")
+        send_key("Return")
+        self.assertEqual(app.cycle.timer_state, "running")
+        send_key("space")
+        self.assertEqual(app.cycle.timer_state, "paused")
+        send_key("Return")
+        self.assertEqual(app.cycle.timer_state, "running")
+        self.clock.advance(60)
+        app.refresh()
+        self.root.update()
+        send_key("Return")
+        self.assertEqual(app.cycle.phase, "on_break")
+        tk.Misc.focus_set(app.skip_button)
+        send_key("Return")
+        self.assertEqual(app.cycle.phase, "ready")
+        app.subject.set("")
+        tk.Misc.focus_set(app.recent_subjects.buttons[0])
+        send_key("Return")
+        self.assertEqual(app.subject.get(), "Maths")
+        send_key("Return")
+        self.assertEqual(app.cycle.phase, "studying")
+
     def test_progress_tiles_show_streak_week_and_total(self):
         today = date.today()
         self.history.save("today", StudySession("Maths", 30, today))

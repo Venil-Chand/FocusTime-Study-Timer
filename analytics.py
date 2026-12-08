@@ -273,6 +273,8 @@ class AnalyticsView:
         self.sync_period()
 
     def set_sessions(self, sessions, has_error):
+        # Check before advancing the selected period on a date rollover.
+        editing_period = self.period_entry.get() != self.period_text()
         current_date = date.today()
         if self.day == self.today:
             self.day = current_date
@@ -286,7 +288,7 @@ class AnalyticsView:
         self.subject_options = {"All Subjects": None, **{f"Subject · {name}": name for name in names}}
         self.filter.configure(values=list(self.subject_options))
         self.filter.set(selected if selected in self.subject_options else "All Subjects")
-        self.sync_period()
+        self.sync_period(preserve_entry=editing_period)
 
     def set_mode(self, mode):
         self.mode = mode
@@ -302,17 +304,23 @@ class AnalyticsView:
     def select_subject(self, choice):
         self.render()
 
-    def sync_period(self):
+    def period_text(self):
+        if self.mode == "Monthly":
+            return self.month.isoformat()[:7]
+        return self.day.isoformat()
+
+    def sync_period(self, *, preserve_entry=False):
         monthly = self.mode == "Monthly"
         selected = self.month if monthly else self.day
         latest = self.today.replace(day=1) if monthly else self.today
         self.period_label.configure(text="Month (YYYY-MM)" if monthly else "Date (YYYY-MM-DD)")
         self.current_period.configure(text="This month" if monthly else "Today")
-        self.period_entry.delete(0, "end")
-        self.period_entry.insert(0, selected.isoformat()[:7] if monthly else selected.isoformat())
+        if not preserve_entry:
+            self.period_entry.delete(0, "end")
+            self.period_entry.insert(0, self.period_text())
+            self.error.pack_forget()
         self.next.configure(state="disabled" if selected >= latest else "normal")
         self.previous.configure(state="disabled" if selected == date.min else "normal")
-        self.error.pack_forget()
         self.render()
 
     def select_period(self, event=None):

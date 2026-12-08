@@ -257,6 +257,27 @@ class TestFocusTimeApp(AppTestCase):
         view.select_period()
         self.assertEqual(view.trend.bars[-1][1], 15)
 
+    def test_session_completion_preserves_the_analytics_date_being_edited(self):
+        app = self.app
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        app.show_page("Analytics")
+        view = app.analytics
+        initial_day = view.day
+        prior_day = initial_day - timedelta(days=1)
+        view.period_entry.delete(0, "end")
+        view.period_entry.insert(0, prior_day.isoformat())
+
+        self.clock.advance(60)
+        self.wait_for_refresh()
+
+        self.assertEqual(view.day, initial_day)
+        self.assertEqual(view.trend.bars[-1][1], 1)
+        self.assertEqual(view.period_entry.get(), prior_day.isoformat())
+        view.select_period()
+        self.assertEqual(view.day, prior_day)
+        self.assertEqual(view.trend.bars[-1][1], 0)
+
     def test_dashboard_history_and_goal_use_the_saved_sessions(self):
         self.history.save("today", StudySession("Maths", 30, date.today()))
         self.history.save("old", StudySession("Python", 15, date(2025, 1, 1)))

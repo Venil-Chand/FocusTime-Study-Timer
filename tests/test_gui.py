@@ -1,6 +1,7 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
 from datetime import date, timedelta
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -25,6 +26,8 @@ class AppTestCase(unittest.TestCase):
         try:
             self.root = ctk.CTk()
         except tk.TclError as error:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail(f"Tk window required in CI: {error}")
             self.skipTest(f"Tk window unavailable: {error}")
         self.root.withdraw()
         # Keep the test run quiet: record alert sounds instead of playing them.

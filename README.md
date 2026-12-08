@@ -1,5 +1,7 @@
 # FocusTime Study Timer
 
+[![CI](https://github.com/Venil-Chand/FocusTime-Study-Timer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Venil-Chand/FocusTime-Study-Timer/actions/workflows/ci.yml)
+
 A beginner-friendly Pomodoro study timer written in Python. You study in focused blocks with short breaks between them, and take a longer break after every four finished study sessions.
 
 FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It keeps your timer settings and study history on your computer.

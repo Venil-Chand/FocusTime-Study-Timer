@@ -1,5 +1,7 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
+from collections import Counter
+import csv
 from datetime import date, timedelta
 import os
 from pathlib import Path
@@ -316,6 +318,93 @@ class TestFocusTimeApp(AppTestCase):
             view.select_period()
             self.assertEqual(view.month, date(2024, 1, 1))
             self.assertEqual(view.comparison.bars, [("Maths", 7)])
+
+    def test_study_time_across_subjects_in_history_analytics_and_export(self):
+        class CalendarDate(date):
+            @classmethod
+            def today(cls):
+                return date(2026, 12, 8)
+
+        app = self.app
+        view = app.analytics
+        today = CalendarDate.today()
+        samples = [("Maths", 25), ("Python", 15), ("Biology", 40), ("Maths", 10)]
+
+        with patch("main.date", CalendarDate), patch("analytics.date", CalendarDate):
+            app.reload_history()
+            for subject, minutes in samples:
+                field = app.duration_entries[0]
+                field.delete(0, "end")
+                field.insert(0, str(minutes))
+                app.apply_button.invoke()
+                app.subject.set(subject)
+                app.start_button.invoke()
+                self.assertEqual(app.cycle.phase, "studying")
+                if minutes == 25:
+                    self.clock.advance(60)
+                    app.pause_button.invoke()
+                    self.clock.advance(120)
+                    self.wait_for_refresh()
+                    self.assertEqual(app.cycle.display(), "24:00")
+                    self.assertEqual(self.history.load(), [])
+                    app.resume_button.invoke()
+                    self.clock.advance(24 * 60)
+                else:
+                    self.clock.advance(minutes * 60)
+                self.wait_for_refresh()
+                self.assertEqual(app.cycle.phase, "break_suggested")
+                if subject == "Python":
+                    app.start_button.invoke()
+                    self.assertEqual(app.cycle.phase, "on_break")
+                    self.clock.advance(app.cycle.short_break_minutes * 60)
+                    self.wait_for_refresh()
+                else:
+                    app.skip_button.invoke()
+                self.assertEqual(app.cycle.phase, "ready")
+
+            app.subject.set("Chemistry")
+            app.start_button.invoke()
+            self.assertEqual(app.cycle.phase, "studying")
+            self.clock.advance(120)
+            app.reset_button.invoke()
+            saved = StudyHistory(self.history.folder).load()
+            self.assertEqual(
+                Counter((row.subject, row.minutes, row.completed_on) for row in saved),
+                Counter((subject, minutes, today) for subject, minutes in samples),
+            )
+            self.assertEqual(app.daily_goal_card.time.cget("text"), "1h 30m")
+            self.assertIn("4 sessions", app.daily_goal_card.sessions.cget("text"))
+
+            self.history.save("earlier-maths", StudySession("Maths", 20, date(2026, 12, 7)))
+            self.history.save("november-python", StudySession("Python", 30, date(2026, 11, 30)))
+            app.reload_history()
+            for mode, totals in (
+                ("Daily", {"Biology": 40, "Maths": 35, "Python": 15}),
+                ("Monthly", {"Maths": 55, "Biology": 40, "Python": 15}),
+            ):
+                view.set_mode(mode)
+                self.assertEqual(dict(view.comparison.bars), totals)
+                self.assertEqual(view.trend.bars[-1][1], sum(totals.values()))
+                for label, subject in view.subject_options.items():
+                    if subject is None:
+                        continue
+                    view.filter.set(label)
+                    view.select_subject(label)
+                    self.assertEqual(view.comparison.bars, [(subject, totals[subject])])
+                    self.assertEqual(view.trend.bars[-1][1], totals[subject])
+                view.filter.set("All Subjects")
+                view.select_subject("All Subjects")
+
+            view.previous.invoke()
+            self.assertEqual(view.comparison.bars, [("Python", 30)])
+            output = self.settings_file.with_name("export.csv")
+            with patch("main.filedialog.asksaveasfilename", return_value=str(output)):
+                app.export_history()
+            with output.open(encoding="utf-8-sig", newline="") as stream:
+                exported = list(csv.DictReader(stream))
+            self.assertEqual(len(exported), 6)
+            self.assertEqual(sum(int(row["Minutes"]) for row in exported), 140)
+            self.assertEqual(exported[0], {"Date": "2026-11-30", "Subject": "Python", "Minutes": "30"})
 
     def test_dashboard_history_and_goal_use_the_saved_sessions(self):
         self.history.save("today", StudySession("Maths", 30, date.today()))

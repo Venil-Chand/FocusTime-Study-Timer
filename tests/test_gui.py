@@ -1,6 +1,7 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
 from datetime import date, timedelta
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -25,6 +26,8 @@ class AppTestCase(unittest.TestCase):
         try:
             self.root = ctk.CTk()
         except tk.TclError as error:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail(f"Tk window required in CI: {error}")
             self.skipTest(f"Tk window unavailable: {error}")
         self.root.withdraw()
         # Keep the test run quiet: record alert sounds instead of playing them.
@@ -277,6 +280,42 @@ class TestFocusTimeApp(AppTestCase):
         view.select_period()
         self.assertEqual(view.day, prior_day)
         self.assertEqual(view.trend.bars[-1][1], 0)
+
+    def test_month_rollover_preserves_draft_and_updates_analytics_totals(self):
+        current_day = date(2024, 2, 29)
+
+        class CalendarDate(date):
+            @classmethod
+            def today(cls):
+                return current_day
+
+        self.history.save("jan", StudySession("Maths", 7, date(2024, 1, 31)))
+        self.history.save("feb", StudySession("Maths", 20, current_day))
+        self.history.save("mar", StudySession("Maths", 15, date(2024, 3, 1)))
+        self.history.save("future", StudySession("Maths", 40, date(2024, 3, 2)))
+        app = self.app
+        view = app.analytics
+        app.show_page("Analytics")
+
+        with patch("main.date", CalendarDate), patch("analytics.date", CalendarDate):
+            app.reload_history()
+            view.set_mode("Monthly")
+            self.assertEqual(view.period_entry.get(), "2024-02")
+            self.assertEqual(view.comparison.bars, [("Maths", 20)])
+            view.period_entry.delete(0, "end")
+            view.period_entry.insert(0, "2024-01")
+
+            current_day = date(2024, 3, 1)
+            self.wait_for_refresh()
+
+            self.assertEqual(view.day, current_day)
+            self.assertEqual(view.month, current_day)
+            self.assertEqual(view.comparison.bars, [("Maths", 15)])
+            self.assertEqual([minutes for _, minutes in view.trend.bars[-3:]], [7, 20, 15])
+            self.assertEqual(view.period_entry.get(), "2024-01")
+            view.select_period()
+            self.assertEqual(view.month, date(2024, 1, 1))
+            self.assertEqual(view.comparison.bars, [("Maths", 7)])
 
     def test_dashboard_history_and_goal_use_the_saved_sessions(self):
         self.history.save("today", StudySession("Maths", 30, date.today()))

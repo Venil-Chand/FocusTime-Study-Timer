@@ -283,6 +283,47 @@ class TestFocusTimeApp(AppTestCase):
         self.assertEqual(view.day, prior_day)
         self.assertEqual(view.trend.bars[-1][1], 0)
 
+    def test_session_completion_preserves_a_partial_month_filter(self):
+        current_day = date(2024, 3, 15)
+        previous_session = StudySession("Python", 25, date(2024, 2, 29))
+        completed_session = StudySession("Maths", 1, current_day)
+
+        class CalendarDate(date):
+            @classmethod
+            def today(cls):
+                return current_day
+
+        self.history.save("previous", previous_session)
+        app = self.app
+        view = app.analytics
+        with patch("main.date", CalendarDate), patch("analytics.date", CalendarDate):
+            app.reload_history()
+            app.subject.set("Maths")
+            app.start_button.invoke()
+            app.show_page("Analytics")
+            view.set_mode("Monthly")
+            self.assertEqual(view.period_entry.get(), "2024-03")
+            self.assertEqual(view.trend.bars[-1][1], 0)
+            self.assertEqual(view.comparison.bars, [])
+
+            view.period_entry.delete(0, "end")
+            view.period_entry.insert(0, "2024-0")
+            self.clock.advance(60)
+            self.wait_for_refresh()
+
+            self.assertEqual(view.period_entry.get(), "2024-0")
+            self.assertEqual(view.trend.bars[-1][1], 1)
+            self.assertEqual(view.comparison.bars, [("Maths", 1)])
+
+            view.period_entry.insert("end", "2")
+            view.select_period()
+            self.assertEqual(view.month, date(2024, 2, 1))
+            self.assertEqual(view.trend.bars[-1][1], 25)
+            self.assertEqual(view.comparison.bars, [("Python", 25)])
+
+            self.wait_for_refresh()
+            self.assertCountEqual(self.history.load(), [previous_session, completed_session])
+
     def test_month_rollover_preserves_draft_and_updates_analytics_totals(self):
         current_day = date(2024, 2, 29)
 

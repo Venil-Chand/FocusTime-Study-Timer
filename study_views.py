@@ -15,7 +15,7 @@ def plural(count, word):
 
 class DailyGoalCard(ctk.CTkFrame):
     def __init__(self, parent):
-        super().__init__(parent, corner_radius=16, fg_color=ui.SURFACE,
+        super().__init__(parent, corner_radius=ui.CARD_RADIUS, fg_color=ui.SURFACE,
                          border_color=ui.BORDER, border_width=1)
         heading = ctk.CTkFrame(self, fg_color="transparent")
         heading.pack(fill="x", padx=16, pady=(13, 0))
@@ -95,7 +95,7 @@ class RecentSubjects(ctk.CTkFrame):
     """Let the student reuse a subject from one of their latest sessions."""
 
     def __init__(self, parent, select_subject):
-        super().__init__(parent, corner_radius=16, fg_color=ui.SURFACE,
+        super().__init__(parent, corner_radius=ui.CARD_RADIUS, fg_color=ui.SURFACE,
                          border_color=ui.BORDER, border_width=1)
         self.select_subject = select_subject
         ui.label(self, "Recent subjects", 17, True).pack(anchor="w", padx=16, pady=(12, 2))
@@ -148,16 +148,16 @@ class HistoryView:
         overview = ui.card(content)
         overview.pack(fill="x", pady=(0, 12))
         overview.grid_columnconfigure(0, weight=1)
-        ui.label(overview, "Total time studied", 14, True).grid(
+        ui.label(overview, "Total time studied", 13, True, ui.MUTED).grid(
             row=0, column=0, sticky="w", padx=18, pady=(12, 0)
         )
-        self.total = ui.label(overview, size=27, bold=True)
+        self.total = ui.label(overview, size=32, bold=True)
         self.total.grid(row=1, column=0, sticky="w", padx=18)
         self.count = ui.label(overview, size=13, colour_pair=ui.MUTED)
         self.count.grid(row=2, column=0, sticky="w", padx=18, pady=(0, 12))
         actions = ctk.CTkFrame(overview, fg_color="transparent")
         actions.grid(row=0, column=1, rowspan=3, padx=18)
-        self.export_button = ui.button(actions, "Export CSV", export_sessions, width=104)
+        self.export_button = ui.button(actions, "Export CSV", export_sessions, primary=True, width=108)
         self.export_button.pack(side="left", padx=(0, 8))
         ui.button(actions, "Refresh", refresh_history, width=84).pack(side="left")
         self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
@@ -166,8 +166,8 @@ class HistoryView:
         self.list_card = ui.card(content)
         self.list_card.pack(fill="x", pady=(0, 6))
         heading = ctk.CTkFrame(self.list_card, fg_color="transparent")
-        heading.pack(fill="x", padx=18, pady=(12, 2))
-        ui.label(heading, "Completed sessions", 17, True).pack(side="left")
+        heading.pack(fill="x", padx=18, pady=(14, 4))
+        ui.label(heading, "Completed sessions", 19, True).pack(side="left")
         self.search = ui.entry(heading, width=190, placeholder_text="Search subjects")
         self.search.pack(side="right")
         self.search.bind("<KeyRelease>", self.schedule_search)
@@ -181,7 +181,7 @@ class HistoryView:
         self.newer.pack(side="left", padx=(0, 6))
         self.older.pack(side="left")
         self.body = ctk.CTkFrame(self.list_card, fg_color="transparent")
-        self.body.pack(fill="x", padx=12, pady=(0, 12))
+        self.body.pack(fill="x", padx=18, pady=(2, 16))
         self.body.grid_columnconfigure(0, weight=1)
         self.widgets = []
         self.entries = []
@@ -193,7 +193,9 @@ class HistoryView:
                              format_minutes(sum(session.minutes for session in sessions)))
         self.count.configure(text="" if has_error else
                              f"{plural(len(sessions), 'completed session')} across all subjects")
-        self.export_button.configure(state="disabled" if has_error or not sessions else "normal")
+        can_export = bool(sessions) and not has_error
+        self.export_button.configure(state="normal" if can_export else "disabled",
+                                     fg_color=ui.ACCENT if can_export else ui.FIELD)
         self.render()
 
     def set_message(self, text):
@@ -243,7 +245,7 @@ class HistoryView:
         elif not self.sessions:
             empty, shown = "Finish a study session to see it here.", ""
         elif not matches:
-            empty, shown = f"No sessions match “{query}”.", ""
+            empty, shown = "No sessions match your search.", ""
         else:
             empty = None
             shown = plural(len(matches), "matching session") if query else "Newest first"
@@ -263,27 +265,31 @@ class HistoryView:
         latest = sorted(matches, key=lambda session: session.completed_on, reverse=True)
         row = 0
         for day, group in groupby(latest[start:stop], key=lambda session: session.completed_on):
-            header = ctk.CTkFrame(self.body, fg_color=ui.FIELD, corner_radius=8)
-            self.add(header, row=row, column=0, columnspan=3, sticky="ew",
-                     pady=(10 if row else 0, 4))
-            ui.label(header, f"{day:%a %d %b %Y}", 13, True).pack(side="left", padx=10, pady=5)
+            header = ctk.CTkFrame(self.body, fg_color=ui.SELECTED, corner_radius=10)
+            self.add(header, row=row, column=0, sticky="ew",
+                     pady=(14 if row else 0, 4))
+            ui.label(header, f"{day:%a %d %b %Y}", 13, True, ui.ACCENT).pack(side="left", padx=12, pady=5)
             ui.label(header, f"{format_minutes(day_minutes[day])} · "
                      f"{plural(day_count[day], 'session')}", 12,
                      colour_pair=ui.MUTED).pack(side="right", padx=10)
             row += 1
             for session in group:
-                subject = ui.label(self.body, session.subject, 13, anchor="w",
-                                   justify="left", wraplength=330)
-                self.add(subject, row=row, column=0, sticky="ew", padx=(10, 8), pady=1)
-                self.add(ui.label(self.body, format_minutes(session.minutes), 13,
-                                  colour_pair=ui.MUTED),
-                         row=row, column=1, sticky="e", padx=8)
+                record = ctk.CTkFrame(self.body, fg_color=ui.FIELD, corner_radius=10)
+                self.add(record, row=row, column=0, sticky="ew", pady=(0, 4))
+                record.grid_columnconfigure(0, weight=1)
+                record.grid_columnconfigure(2, minsize=76)
+                subject = ui.label(record, session.subject, 14, bold=True,
+                                   anchor="w", justify="left", wraplength=300)
+                subject.grid(row=0, column=0, sticky="ew", padx=(12, 8), pady=6)
+                duration = ui.label(record, format_minutes(session.minutes), 13,
+                                    bold=True, colour_pair=ui.MUTED)
+                duration.grid(row=0, column=1, sticky="e", padx=(0, 8))
                 remove = None
                 if session.session_id is not None:
                     remove = ui.button(
-                        self.body, "Remove", lambda session=session: self.remove_session(session),
+                        record, "Remove", lambda session=session: self.remove_session(session),
                         width=70, height=28, fg_color="transparent", border_width=0,
-                        hover_color=ui.FIELD, text_color=ui.MUTED,
+                        hover_color=ui.SURFACE, text_color=ui.MUTED,
                         font=("Segoe UI", 12, "bold"),
                     )
                     # Stay quiet in the list and turn red only when pointed at.
@@ -291,7 +297,7 @@ class HistoryView:
                                 control.configure(text_color=ui.DANGER))
                     remove.bind("<Leave>", lambda event, control=remove:
                                 control.configure(text_color=ui.MUTED))
-                    self.add(remove, row=row, column=2, sticky="e", pady=1)
+                    remove.grid(row=0, column=2, sticky="e", padx=(0, 6))
                 self.entries.append((session, subject, remove))
                 row += 1
 

@@ -8,18 +8,21 @@ from PIL import Image, ImageDraw, ImageTk
 
 
 # CustomTkinter colour pairs are ordered (light, dark).
-BACKGROUND = ("#EDF3F8", "#0B111D")
-SIDEBAR = ("#F8FBFD", "#101826")
-SURFACE = ("#FFFFFF", "#142031")
-FIELD = ("#F2F6FA", "#101A29")
-BORDER = ("#D4DFE9", "#26364C")
-TEXT = ("#12253A", "#F1F6FC")
-MUTED = ("#4B6076", "#ABC0D4")
-ACCENT = ("#087761", "#59DFB9")
-ACCENT_HOVER = ("#096450", "#87EACA")
-ON_ACCENT = ("#FFFFFF", "#09251F")
-SELECTED = ("#D8F0E8", "#193D3C")
-CHART_BAR = ("#438579", "#359E8C")
+BACKGROUND = ("#EFF1F8", "#10111A")
+SIDEBAR = ("#F8F9FD", "#151621")
+SURFACE = ("#FFFFFF", "#1B1D2A")
+FIELD = ("#F3F4FA", "#222435")
+BORDER = ("#DADDED", "#34374D")
+TEXT = ("#20243F", "#F0F1FC")
+MUTED = ("#565D79", "#B6BBD4")
+ACCENT = ("#5140BF", "#B4A8FF")
+ACCENT_HOVER = ("#4331A6", "#CCC4FF")
+ON_ACCENT = ("#FFFFFF", "#201849")
+SELECTED = ("#EAE5FF", "#322952")
+TIMER_FACE = ("#F5F2FF", "#242139")
+CHART_BAR = ("#8678CD", "#8273C5")
+CARD_RADIUS = 20
+CONTROL_HEIGHT = 40
 # Breaks use their own colours so the timer's mode is clear at a glance.
 BREAK = ("#1D4ED8", "#7CB7FF")
 BREAK_SOFT = ("#DCE9FF", "#1B2F4D")
@@ -45,8 +48,8 @@ def size_window(root):
     available_width = int((root.winfo_screenwidth() - 32) / scale)
     available_height = int((root.winfo_screenheight() - 96) / scale)
     root.minsize(790, min(460, max(330, available_height)))
-    width = max(790, min(1060, available_width))
-    height = max(330, min(700, available_height))
+    width = max(790, min(1120, available_width))
+    height = max(330, min(760, available_height))
     root.geometry(f"{width}x{height}")
 
 
@@ -56,13 +59,13 @@ def label(parent, text="", size=14, bold=False, colour_pair=TEXT, **kwargs):
 
 
 def card(parent, **kwargs):
-    return ctk.CTkFrame(parent, fg_color=SURFACE, corner_radius=16,
+    return ctk.CTkFrame(parent, fg_color=SURFACE, corner_radius=CARD_RADIUS,
                         border_width=1, border_color=BORDER, **kwargs)
 
 
 def button(parent, text, command, primary=False, **kwargs):
     options = {
-        "height": 37, "corner_radius": 8,
+        "height": CONTROL_HEIGHT, "corner_radius": 10,
         "fg_color": ACCENT if primary else FIELD,
         "hover_color": ACCENT_HOVER if primary else SELECTED,
         "text_color": ON_ACCENT if primary else TEXT, "text_color_disabled": MUTED,
@@ -85,10 +88,13 @@ def keyboard_button(control):
         control.invoke()
         return "break"
 
+    def show_focus(event):
+        ink = ON_ACCENT if control.cget("fg_color") == ACCENT else ACCENT
+        control.configure(border_width=2, border_color=ink)
+
     tk.Misc.bind(control, "<Return>", activate)
     tk.Misc.bind(control, "<space>", activate)
-    tk.Misc.bind(control, "<FocusIn>",
-                 lambda event: control.configure(border_width=2, border_color=ACCENT))
+    tk.Misc.bind(control, "<FocusIn>", show_focus)
     tk.Misc.bind(control, "<FocusOut>",
                  lambda event: control.configure(border_width=border_width, border_color=border_colour))
 
@@ -150,14 +156,14 @@ def navigation_icon(page):
 
 
 def entry(parent, **kwargs):
-    return ctk.CTkEntry(parent, height=38, fg_color=FIELD, border_width=1,
+    return ctk.CTkEntry(parent, height=CONTROL_HEIGHT, corner_radius=10, fg_color=FIELD, border_width=1,
                         border_color=BORDER, text_color=TEXT,
                         placeholder_text_color=MUTED, font=("Segoe UI", 14), **kwargs)
 
 
 def dropdown(parent, values, command, **kwargs):
     return ctk.CTkOptionMenu(
-        parent, values=values, command=command, height=36, fg_color=FIELD,
+        parent, values=values, command=command, height=CONTROL_HEIGHT, corner_radius=10, fg_color=FIELD,
         button_color=BORDER, button_hover_color=SELECTED, text_color=TEXT,
         dropdown_fg_color=SURFACE, dropdown_text_color=TEXT, dropdown_hover_color=SELECTED,
         font=("Segoe UI", 13), dropdown_font=("Segoe UI", 13), **kwargs,
@@ -184,7 +190,7 @@ class TimerRing(tk.Canvas):
             self.draw()
 
     def draw(self, event=None):
-        self.configure(background=colour(SURFACE))
+        self.configure(background=colour(TIMER_FACE))
         self.delete("all")
         width, height = self.winfo_width(), self.winfo_height()
         side = min(width, height)
@@ -195,8 +201,8 @@ class TimerRing(tk.Canvas):
         size = side * 3
         center = size / 2
         radius = size * 0.43
-        stroke = round(radius * 0.08)
-        image = Image.new("RGB", (size, size), colour(SURFACE))
+        stroke = round(radius * 0.095)
+        image = Image.new("RGB", (size, size), colour(TIMER_FACE))
         pen = ImageDraw.Draw(image)
         bounds = (center - radius, center - radius, center + radius, center + radius)
         pen.ellipse(bounds, outline=colour(BORDER), width=stroke)
@@ -212,10 +218,14 @@ class TimerRing(tk.Canvas):
                 dy = (radius - cap) * sin(radians(angle))
                 pen.ellipse((center + dx - cap, center + dy - cap,
                              center + dx + cap, center + dy + cap), fill=accent)
-        inside = radius - stroke - 16
-        if inside > 0:
-            pen.ellipse((center - inside, center - inside, center + inside, center + inside),
-                        outline=colour(BORDER), width=3)
+        # Hour marks separate the progress track from the edge of the dial.
+        tick_radius = radius + size * 0.025
+        for angle in range(0, 360, 30):
+            dx = cos(radians(angle))
+            dy = sin(radians(angle))
+            end = tick_radius + size * (0.017 if angle % 90 == 0 else 0.009)
+            pen.line((center + tick_radius * dx, center + tick_radius * dy,
+                      center + end * dx, center + end * dy), fill=colour(MUTED), width=3)
         self.ring_image = ImageTk.PhotoImage(image.resize((side, side), Image.Resampling.LANCZOS),
                                              master=self)
         self.create_image(x, y, image=self.ring_image)

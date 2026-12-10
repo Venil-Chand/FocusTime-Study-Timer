@@ -118,16 +118,26 @@ class StudyChart:
     """An embedded figure that can display time trends or a subject breakdown."""
 
     def __init__(self, parent):
-        self.figure = Figure(figsize=(5.8, 2.1), dpi=100)
-        self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
+        self.figure = Figure(figsize=(5.8, 2.1), dpi=100, layout="constrained")
+        self.frame = ctk.CTkFrame(parent, height=200, corner_radius=0, fg_color=ui.SURFACE)
+        self.frame.pack(fill="x", padx=14, pady=(2, 8))
+        self.canvas = FigureCanvasTkAgg(self.figure, master=self.frame)
         self.widget = self.canvas.get_tk_widget()
         self.widget.configure(highlightthickness=0, borderwidth=0)
-        self.widget.pack(fill="x", padx=12, pady=(1, 10))
+        self.widget.place(relwidth=1, relheight=1)
+        self.canvas.mpl_connect("resize_event", self.scale_figure)
         self.axes = self.figure.add_subplot()
         self.annotation = None
         self.bars = []
         self.patches = []
         self.canvas.mpl_connect("motion_notify_event", self.hover)
+
+    def scale_figure(self, event):
+        # TkAgg handles native DPI. Match CustomTkinter's extra user scale too.
+        dpi = 100 * self.canvas.device_pixel_ratio * ctk.ScalingTracker.widget_scaling
+        if self.figure.dpi != dpi:
+            self.figure.set_dpi(dpi)
+            self.figure.set_size_inches(event.width / dpi, event.height / dpi, forward=False)
 
     def show(self, bars, category, *, horizontal=False, empty_message="No study time in this range."):
         self.bars = bars
@@ -139,10 +149,9 @@ class StudyChart:
         line, accent, text = ui.colour(ui.BORDER), ui.colour(ui.ACCENT), ui.colour(ui.TEXT)
         self.figure.set_facecolor(surface)
         axes.set_facecolor(surface)
-        height = max(168, 86 + 30 * len(bars)) if horizontal else 228
-        self.widget.configure(background=surface, height=height)
-        self.figure.subplots_adjust(left=0.26 if horizontal else 0.10, right=0.96,
-                                    bottom=56 / height, top=0.93)
+        height = max(144, 64 + 32 * len(bars)) if horizontal else 200
+        self.frame.configure(height=height)
+        self.widget.configure(background=surface)
         if not any(minutes for _, minutes in bars):
             axes.set_axis_off()
             axes.text(0.5, 0.54, empty_message, color=muted,
@@ -160,22 +169,22 @@ class StudyChart:
         maximum = max(values)
         if horizontal:
             short_names = [f"{name[:19]}…" if len(name) > 20 else name for name in names]
-            self.patches = axes.barh(positions, values, height=0.55, color=accent)
+            self.patches = axes.barh(positions, values, height=0.48, color=accent)
             axes.set_yticks(positions, short_names)
             axes.invert_yaxis()
             axes.set_xlim(0, maximum * 1.27)
             axes.set_xlabel("Study minutes", color=muted, fontsize=9, labelpad=7)
             axes.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-            axes.grid(axis="x", color=line, linewidth=0.75)
+            axes.grid(axis="x", color=line, linewidth=0.8, linestyle=(0, (3, 4)))
         else:
             colours = [ui.colour(ui.CHART_BAR)] * (len(bars) - 1) + [accent]
-            self.patches = axes.bar(positions, values, width=0.56, color=colours)
+            self.patches = axes.bar(positions, values, width=0.48, color=colours)
             axes.set_xticks(positions, names)
             axes.set_ylim(0, maximum * 1.27)
             axes.set_xlabel(category, color=muted, fontsize=9, labelpad=7)
             axes.set_ylabel("Minutes", color=muted, fontsize=9, labelpad=7)
             axes.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
-            axes.grid(axis="y", color=line, linewidth=0.75)
+            axes.grid(axis="y", color=line, linewidth=0.8, linestyle=(0, (3, 4)))
         axes.bar_label(self.patches, labels=[str(value) if value else "" for value in values],
                        color=text, padding=5, fontsize=9)
         self.annotation = axes.annotate(
@@ -184,6 +193,7 @@ class StudyChart:
             bbox={"boxstyle": "round,pad=0.45", "fc": ui.colour(ui.FIELD), "ec": line},
             annotation_clip=False,
         )
+        self.annotation.set_in_layout(False)
         self.annotation.set_visible(False)
         self.canvas.draw_idle()
 
@@ -223,26 +233,30 @@ class AnalyticsView:
         filters = ui.card(parent)
         filters.pack(fill="x", pady=(0, 10))
         top = ctk.CTkFrame(filters, fg_color="transparent")
-        top.pack(fill="x", padx=14, pady=(11, 5))
+        top.pack(fill="x", padx=16, pady=(10, 9))
         top.grid_columnconfigure(1, weight=1)
+        ui.label(top, "View", 12, True, ui.MUTED).grid(row=0, column=0, sticky="w")
+        ui.label(top, "Subject", 12, True, ui.MUTED).grid(
+            row=0, column=1, sticky="w", padx=(12, 0)
+        )
         self.mode_switch = ctk.CTkSegmentedButton(
             top, values=["Daily", "Monthly"], command=self.set_mode,
             fg_color=ui.FIELD, selected_color=ui.SELECTED,
             selected_hover_color=ui.SELECTED, unselected_color=ui.FIELD,
             unselected_hover_color=ui.BORDER, text_color=ui.TEXT,
-            height=36, font=("Segoe UI", 13, "bold"),
+            height=ui.CONTROL_HEIGHT, corner_radius=10, font=("Segoe UI", 13, "bold"),
         )
         self.mode_switch.set(self.mode)
-        self.mode_switch.grid(row=0, column=0, sticky="w")
+        self.mode_switch.grid(row=1, column=0, sticky="w")
         self.filter = ui.dropdown(top, list(self.subject_options), self.select_subject,
                                   width=174, dynamic_resizing=False)
         self.filter.set("All Subjects")
-        self.filter.grid(row=0, column=1, sticky="e", padx=(8, 0))
-        ui.button(top, "Refresh", refresh_history, width=70).grid(row=0, column=2, padx=(8, 0))
+        self.filter.grid(row=1, column=1, sticky="ew", padx=(12, 0))
+        ui.button(top, "Refresh", refresh_history, width=70).grid(row=1, column=2, padx=(8, 0))
 
         dates = ctk.CTkFrame(filters, fg_color="transparent")
-        dates.pack(fill="x", padx=14, pady=(4, 11))
-        self.period_label = ui.label(dates, size=13, colour_pair=ui.MUTED, width=121, anchor="w")
+        dates.pack(fill="x", padx=16, pady=(0, 14))
+        self.period_label = ui.label(dates, size=12, bold=True, colour_pair=ui.MUTED, width=116, anchor="w")
         self.period_label.pack(side="left", padx=(0, 4))
         self.previous = ui.button(dates, "‹", lambda: self.move(-1), width=35)
         self.previous.pack(side="left", padx=(0, 5))
@@ -251,22 +265,22 @@ class AnalyticsView:
         self.period_entry.bind("<Return>", self.select_period)
         self.next = ui.button(dates, "›", lambda: self.move(1), width=35)
         self.next.pack(side="left", padx=(0, 5))
-        ui.button(dates, "Go", self.select_period, width=44).pack(side="left")
+        ui.button(dates, "Go", self.select_period, primary=True, width=44).pack(side="left")
         self.current_period = ui.button(dates, "Today", self.go_to_current_period, width=82)
-        self.current_period.pack(side="left", padx=(8, 0))
+        self.current_period.pack(side="right", padx=(8, 0))
         self.error = ui.label(filters, size=13, colour_pair=ui.MUTED, height=22)
 
         trend_card = ui.card(parent)
         trend_card.pack(fill="x", pady=(0, 10))
-        self.trend_title = ui.label(trend_card, size=17, bold=True)
-        self.trend_title.pack(anchor="w", padx=16, pady=(9, 0))
+        self.trend_title = ui.label(trend_card, size=19, bold=True)
+        self.trend_title.pack(anchor="w", padx=18, pady=(12, 0))
         self.trend = StudyChart(trend_card)
 
         subject_card = ui.card(parent)
         subject_card.pack(fill="x", pady=(0, 6))
         heading = ctk.CTkFrame(subject_card, fg_color="transparent")
-        heading.pack(fill="x", padx=16, pady=(9, 0))
-        ui.label(heading, "Study time by subject", 17, True).pack(side="left")
+        heading.pack(fill="x", padx=18, pady=(12, 0))
+        ui.label(heading, "Study time by subject", 19, True).pack(side="left")
         self.summary = ui.label(heading, size=13, bold=True, colour_pair=ui.ACCENT)
         self.summary.pack(side="right")
         self.comparison = StudyChart(subject_card)

@@ -89,19 +89,19 @@ class FocusTimeApp:
     def build_navigation(self):
         self.sidebar = ctk.CTkFrame(self.root, fg_color=ui.SIDEBAR, corner_radius=0)
         self.sidebar.grid(row=0, column=0, sticky="ns")
-        self.sidebar.grid_columnconfigure(0, weight=1, minsize=160)
+        self.sidebar.grid_columnconfigure(0, weight=1, minsize=166)
         brand = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        brand.grid(row=0, column=0, sticky="ew", padx=16, pady=(24, 32))
-        mark = ui.label(brand, "FT", 12, True, ui.ON_ACCENT, width=30, height=30,
-                        fg_color=ui.ACCENT, corner_radius=8)
+        brand.grid(row=0, column=0, sticky="ew", padx=16, pady=(26, 30))
+        mark = ui.label(brand, "FT", 12, True, ui.ON_ACCENT, width=34, height=34,
+                        fg_color=ui.ACCENT, corner_radius=11)
         mark.pack(side="left", padx=(0, 8))
         ui.label(brand, "FocusTime", 18, True).pack(side="left")
 
         self.workspace = ctk.CTkFrame(self.root, fg_color="transparent")
-        self.workspace.grid(row=0, column=1, sticky="nsew", padx=(22, 20), pady=(20, 15))
+        self.workspace.grid(row=0, column=1, sticky="nsew", padx=(24, 22), pady=(20, 16))
         self.workspace.grid_columnconfigure(0, weight=1)
         self.workspace.grid_rowconfigure(1, weight=1)
-        self.heading = ui.label(self.workspace, size=30, bold=True)
+        self.heading = ui.label(self.workspace, size=32, bold=True)
         self.heading.grid(row=0, column=0, sticky="w", padx=3, pady=(0, 14))
         self.timer_link = ui.button(self.workspace, "", lambda: self.show_page("Dashboard"),
                                     width=146)
@@ -113,7 +113,7 @@ class FocusTimeApp:
         self.pages[name] = page
         nav = ctk.CTkButton(
             self.sidebar, text=name, image=ui.navigation_icon(name), compound="left",
-            anchor="w", height=39, corner_radius=8,
+            anchor="w", height=42, corner_radius=10,
             font=("Segoe UI", 14, "bold"), text_color=ui.MUTED,
             fg_color="transparent", hover_color=ui.FIELD,
             command=lambda: self.show_page(name),
@@ -148,62 +148,61 @@ class FocusTimeApp:
 
     def build_dashboard(self):
         content = self.scroll_page("Dashboard")
-        content.grid_columnconfigure(0, weight=3, minsize=326, uniform="dashboard")
-        content.grid_columnconfigure(1, weight=2, minsize=216, uniform="dashboard")
+        content.grid_columnconfigure(0, weight=3, uniform="dashboard")
+        content.grid_columnconfigure(1, weight=2, uniform="dashboard")
         timer_card = ui.card(content)
-        timer_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12), pady=(0, 6))
+        timer_card.grid_columnconfigure(0, weight=2, uniform="timer")
+        timer_card.grid_columnconfigure(1, weight=3, uniform="timer")
         right = ctk.CTkFrame(content, fg_color="transparent")
-        right.grid(row=0, column=1, sticky="nsew", pady=(0, 6))
+        right.grid_columnconfigure((0, 1), weight=1, uniform="details")
         self.daily_goal_card = DailyGoalCard(right)
-        self.daily_goal_card.pack(fill="x", pady=(0, 12))
         self.progress_stats = ProgressStats(content)
-        self.progress_stats.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 6))
 
         title = ctk.CTkFrame(timer_card, fg_color="transparent")
-        title.pack(fill="x", padx=16, pady=(14, 0))
-        ui.label(title, "Focus timer", 19, True).pack(side="left")
+        title.grid(row=0, column=0, columnspan=2, sticky="ew", padx=18, pady=(13, 6))
+        ui.label(title, "Focus timer", 21, True).pack(side="left")
         self.mode_label = ui.label(title, size=12, bold=True, colour_pair=ui.ACCENT,
                                    fg_color=ui.SELECTED, corner_radius=9, padx=10)
         self.mode_label.pack(side="right")
         self.last_kind = None
-        face = ctk.CTkFrame(timer_card, height=246, fg_color="transparent")
-        face.pack(fill="x", padx=10)
+        face = ctk.CTkFrame(timer_card, height=246, fg_color=ui.TIMER_FACE, corner_radius=16)
         self.progress = ui.TimerRing(face)
-        self.progress.place(relwidth=1, relheight=1)
+        self.progress.place(x=9, y=7, relwidth=1, relheight=1, width=-18, height=-14)
         self.state_label = ui.label(face, size=13, bold=True, colour_pair=ui.MUTED,
-                                    fg_color=ui.SURFACE)
-        self.state_label.place(relx=0.5, rely=0.64, anchor="center")
+                                    fg_color=ui.TIMER_FACE)
+        self.state_label.place(relx=0.5, rely=0.66, anchor="center")
         self.clock_font = ctk.CTkFont(family="Consolas", size=49, weight="bold")
         self.countdown = ctk.CTkLabel(face, font=self.clock_font,
-                                      text_color=ui.TEXT, fg_color=ui.SURFACE)
+                                      text_color=ui.TEXT, fg_color=ui.TIMER_FACE)
         self.countdown.place(relx=0.5, rely=0.45, anchor="center")
         self.timer_face = face
         self.root.bind("<Configure>", self.resize_timer, add="+")
+        face.bind("<Configure>", lambda event: self.fit_countdown(self.countdown.cget("text")), add="+")
 
-        subject_row = ctk.CTkFrame(timer_card, fg_color="transparent")
+        form = ctk.CTkFrame(timer_card, fg_color="transparent")
+        subject_row = ctk.CTkFrame(form, fg_color="transparent")
         subject_row.pack(fill="x", padx=16, pady=(0, 8))
-        ui.label(subject_row, "Subject", 13, colour_pair=ui.MUTED).pack(side="left", padx=(0, 8))
+        ui.label(subject_row, "Subject", 13, bold=True, colour_pair=ui.MUTED).pack(side="left", padx=(0, 8))
         self.subject_entry = ui.entry(subject_row, textvariable=self.subject)
         self.subject_entry.pack(side="left", fill="x", expand=True)
         self.subject_entry.bind("<Return>", self.start_with_subject)
-        controls = ctk.CTkFrame(timer_card, fg_color="transparent")
+        controls = ctk.CTkFrame(form, fg_color="transparent")
         controls.pack(fill="x", padx=16)
         controls.grid_columnconfigure(0, weight=1)
-        self.start_button = ui.button(controls, "Start study", self.start, primary=True, width=88)
+        self.start_button = ui.button(controls, "Start study", self.start, primary=True, width=88, height=44)
         self.pause_button = ui.button(controls, "Pause", lambda: self.run_action(self.cycle.pause),
-                                      primary=True, width=88)
+                                      primary=True, width=88, height=44)
         self.resume_button = ui.button(controls, "Resume", lambda: self.run_action(self.cycle.resume),
-                                       primary=True, width=88)
-        self.reset_button = ui.button(controls, "Reset", lambda: self.run_action(self.cycle.reset), width=65)
+                                       primary=True, width=88, height=44)
+        self.reset_button = ui.button(controls, "Reset", lambda: self.run_action(self.cycle.reset), width=68, height=44)
         self.skip_button = ui.button(controls, "Skip break", lambda: self.run_action(self.cycle.skip_break),
-                                     width=85)
-        self.status = ui.label(timer_card, size=13, colour_pair=ui.MUTED,
+                                     width=85, height=44)
+        self.status = ui.label(form, size=13, colour_pair=ui.MUTED,
                                wraplength=285, justify="center", height=42)
         self.status.pack(fill="x", padx=12, pady=(1, 9))
-        self.retry_button = ui.button(timer_card, "Retry history", self.retry_history)
+        self.retry_button = ui.button(form, "Retry history", self.retry_history)
 
         session = ui.card(right)
-        session.pack(fill="x")
         ui.label(session, "Pomodoro cycle", 17, True).pack(anchor="w", padx=16, pady=(13, 5))
         segments = ctk.CTkFrame(session, fg_color="transparent")
         segments.pack(fill="x", padx=14, pady=(4, 0))
@@ -211,26 +210,54 @@ class FocusTimeApp:
         for index in range(4):
             segments.grid_columnconfigure(index, weight=1)
             block = ui.label(segments, str(index + 1), 13, True, ui.MUTED,
-                             height=25, width=26, corner_radius=6, fg_color=ui.FIELD)
+                             height=30, width=26, corner_radius=8, fg_color=ui.FIELD)
             block.grid(row=0, column=index, sticky="ew", padx=2)
             self.segments.append(block)
         self.cycle_label = ui.label(session, size=12, colour_pair=ui.MUTED)
         self.cycle_label.pack(anchor="w", padx=16, pady=(2, 12))
         self.last_count = None
         self.recent_subjects = RecentSubjects(right, self.choose_subject)
-        self.recent_subjects.pack(fill="x", pady=(12, 0))
+        compact_layout = None
+
+        def arrange(event):
+            nonlocal compact_layout
+            scale = ctk.ScalingTracker.get_widget_scaling(content)
+            compact = event.width / scale < 680
+            if compact == compact_layout:
+                return
+            compact_layout = compact
+            if compact:
+                timer_card.grid(row=0, column=0, columnspan=2, sticky="ew", padx=0)
+                face.grid(row=1, column=0, columnspan=1, sticky="ew", padx=(12, 0), pady=(0, 12))
+                form.grid(row=1, column=1, columnspan=1, sticky="ew", padx=2, pady=(0, 8))
+                right.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+                self.daily_goal_card.grid(row=0, column=0, columnspan=1, sticky="nsew", padx=(0, 6))
+                session.grid(row=0, column=1, columnspan=1, sticky="nsew", padx=(6, 0), pady=0)
+            else:
+                timer_card.grid(row=0, column=0, columnspan=1, sticky="nsew", padx=(0, 12))
+                face.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14, pady=(0, 10))
+                form.grid(row=2, column=0, columnspan=2, sticky="ew", padx=2, pady=(0, 6))
+                right.grid(row=0, column=1, columnspan=1, sticky="new", pady=0)
+                self.daily_goal_card.grid(row=0, column=0, columnspan=2, sticky="ew", padx=0)
+                session.grid(row=1, column=0, columnspan=2, sticky="ew", padx=0, pady=(12, 0))
+            self.recent_subjects.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+            self.progress_stats.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 4))
+
+        content.bind("<Configure>", arrange, add="+")
 
     def resize_timer(self, event):
         if event.widget is self.root:
             scale = ctk.ScalingTracker.get_window_scaling(self.root)
-            height = max(158, min(294, round(event.height / scale) - 290))
+            height = max(158, min(304, round(event.height / scale) - 330))
             if self.timer_face.cget("height") != height:
                 self.timer_face.configure(height=height)
                 self.fit_countdown(self.countdown.cget("text"))
 
     def fit_countdown(self, display):
-        height = self.timer_face.cget("height")
-        size = max(12, min(56, int(height / max(5, len(display)))))
+        scale = ctk.ScalingTracker.get_widget_scaling(self.timer_face)
+        width = self.timer_face.winfo_width() / scale
+        height = min(self.timer_face.cget("height"), width) if width > 1 else self.timer_face.cget("height")
+        size = max(12, min(64, int(height / max(4.5, len(display) - 0.5))))
         if self.clock_font.cget("size") != size:
             self.clock_font.configure(size=size)
 
@@ -249,7 +276,7 @@ class FocusTimeApp:
         durations.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         ui.label(durations, "Session durations", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
         ui.label(durations, "Choose a preset, or enter your own whole minutes and apply them.",
-                 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19)
+                 13, colour_pair=ui.MUTED, wraplength=335, justify="left").pack(anchor="w", padx=19)
         presets = ctk.CTkFrame(durations, fg_color="transparent")
         presets.pack(fill="x", padx=19, pady=(10, 4))
         self.preset_buttons = {}
@@ -290,7 +317,7 @@ class FocusTimeApp:
         behaviour.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         ui.label(behaviour, "When a countdown ends", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
         ui.label(behaviour, "Choose what happens when a study session or break reaches 00:00.",
-                 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19, pady=(0, 6))
+                 13, colour_pair=ui.MUTED, wraplength=335, justify="left").pack(anchor="w", padx=19, pady=(0, 6))
         self.behaviour_switches = {}
         for name, caption in BEHAVIOUR_SWITCHES:
             control = ui.switch(behaviour, caption, lambda name=name: self.toggle_behaviour(name))
@@ -335,6 +362,29 @@ class FocusTimeApp:
                      padx=8).grid(row=row, column=0, sticky="w", pady=3)
             ui.label(keys, action, 13, colour_pair=ui.MUTED).grid(
                 row=row, column=1, sticky="w", padx=(12, 0))
+
+        wide_layout = None
+
+        def arrange(event):
+            nonlocal wide_layout
+            wide = event.width / ctk.ScalingTracker.get_widget_scaling(content) >= 820
+            if wide == wide_layout:
+                return
+            wide_layout = wide
+            if wide:
+                durations.grid(row=0, column=0, columnspan=1, padx=(0, 6))
+                behaviour.grid(row=0, column=1, columnspan=1, sticky="nsew", padx=(6, 0))
+                shortcuts.grid(row=1, column=0, columnspan=1, rowspan=2, sticky="new", padx=(0, 6))
+                appearance.grid(row=1, column=1, padx=(6, 0))
+                goal.grid(row=2, column=1)
+            else:
+                durations.grid(row=0, column=0, columnspan=2, padx=0)
+                behaviour.grid(row=1, column=0, columnspan=2, sticky="ew", padx=0)
+                shortcuts.grid(row=3, column=0, columnspan=2, rowspan=1, sticky="ew", padx=0)
+                appearance.grid(row=2, column=0, padx=(0, 6))
+                goal.grid(row=2, column=1)
+
+        content.bind("<Configure>", arrange, add="+")
 
     def bind_shortcuts(self):
         self.root.bind("<space>", self.press_primary)

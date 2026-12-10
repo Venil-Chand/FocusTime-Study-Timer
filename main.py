@@ -352,6 +352,8 @@ class FocusTimeApp:
         self.goal_status = ui.label(goal, size=13, colour_pair=ui.MUTED)
         self.goal_status.pack(anchor="w", padx=19, pady=(0, 8))
 
+        ui.label(appearance, "FocusTime 1.0.0", 12, colour_pair=ui.MUTED).pack(anchor="w", padx=19, pady=(0, 8))
+
         shortcuts = ui.card(content)
         shortcuts.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 6))
         ui.label(shortcuts, "Keyboard shortcuts", 17, True).pack(anchor="w", padx=19, pady=(14, 6))

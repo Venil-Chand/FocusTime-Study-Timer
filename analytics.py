@@ -118,16 +118,26 @@ class StudyChart:
     """An embedded figure that can display time trends or a subject breakdown."""
 
     def __init__(self, parent):
-        self.figure = Figure(figsize=(5.8, 2.1), dpi=100)
-        self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
+        self.figure = Figure(figsize=(5.8, 2.1), dpi=100, layout="constrained")
+        self.frame = ctk.CTkFrame(parent, height=200, corner_radius=0, fg_color=ui.SURFACE)
+        self.frame.pack(fill="x", padx=14, pady=(2, 8))
+        self.canvas = FigureCanvasTkAgg(self.figure, master=self.frame)
         self.widget = self.canvas.get_tk_widget()
         self.widget.configure(highlightthickness=0, borderwidth=0)
-        self.widget.pack(fill="x", padx=18, pady=(4, 12))
+        self.widget.place(relwidth=1, relheight=1)
+        self.canvas.mpl_connect("resize_event", self.scale_figure)
         self.axes = self.figure.add_subplot()
         self.annotation = None
         self.bars = []
         self.patches = []
         self.canvas.mpl_connect("motion_notify_event", self.hover)
+
+    def scale_figure(self, event):
+        # TkAgg handles native DPI. Match CustomTkinter's extra user scale too.
+        dpi = 100 * self.canvas.device_pixel_ratio * ctk.ScalingTracker.widget_scaling
+        if self.figure.dpi != dpi:
+            self.figure.set_dpi(dpi)
+            self.figure.set_size_inches(event.width / dpi, event.height / dpi, forward=False)
 
     def show(self, bars, category, *, horizontal=False, empty_message="No study time in this range."):
         self.bars = bars
@@ -139,10 +149,9 @@ class StudyChart:
         line, accent, text = ui.colour(ui.BORDER), ui.colour(ui.ACCENT), ui.colour(ui.TEXT)
         self.figure.set_facecolor(surface)
         axes.set_facecolor(surface)
-        height = max(162, 78 + 32 * len(bars)) if horizontal else 220
-        self.widget.configure(background=surface, height=height)
-        self.figure.subplots_adjust(left=0.26 if horizontal else 0.10, right=0.96,
-                                    bottom=56 / height, top=0.91)
+        height = max(144, 64 + 32 * len(bars)) if horizontal else 200
+        self.frame.configure(height=height)
+        self.widget.configure(background=surface)
         if not any(minutes for _, minutes in bars):
             axes.set_axis_off()
             axes.text(0.5, 0.54, empty_message, color=muted,
@@ -184,6 +193,7 @@ class StudyChart:
             bbox={"boxstyle": "round,pad=0.45", "fc": ui.colour(ui.FIELD), "ec": line},
             annotation_clip=False,
         )
+        self.annotation.set_in_layout(False)
         self.annotation.set_visible(False)
         self.canvas.draw_idle()
 

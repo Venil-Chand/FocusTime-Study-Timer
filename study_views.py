@@ -193,7 +193,9 @@ class HistoryView:
                              format_minutes(sum(session.minutes for session in sessions)))
         self.count.configure(text="" if has_error else
                              f"{plural(len(sessions), 'completed session')} across all subjects")
-        self.export_button.configure(state="disabled" if has_error or not sessions else "normal")
+        can_export = bool(sessions) and not has_error
+        self.export_button.configure(state="normal" if can_export else "disabled",
+                                     fg_color=ui.ACCENT if can_export else ui.FIELD)
         self.render()
 
     def set_message(self, text):
@@ -243,7 +245,7 @@ class HistoryView:
         elif not self.sessions:
             empty, shown = "Finish a study session to see it here.", ""
         elif not matches:
-            empty, shown = f"No sessions match “{query}”.", ""
+            empty, shown = "No sessions match your search.", ""
         else:
             empty = None
             shown = plural(len(matches), "matching session") if query else "Newest first"

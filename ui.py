@@ -88,10 +88,13 @@ def keyboard_button(control):
         control.invoke()
         return "break"
 
+    def show_focus(event):
+        ink = ON_ACCENT if control.cget("fg_color") == ACCENT else ACCENT
+        control.configure(border_width=2, border_color=ink)
+
     tk.Misc.bind(control, "<Return>", activate)
     tk.Misc.bind(control, "<space>", activate)
-    tk.Misc.bind(control, "<FocusIn>",
-                 lambda event: control.configure(border_width=2, border_color=ACCENT))
+    tk.Misc.bind(control, "<FocusIn>", show_focus)
     tk.Misc.bind(control, "<FocusOut>",
                  lambda event: control.configure(border_width=border_width, border_color=border_colour))
 

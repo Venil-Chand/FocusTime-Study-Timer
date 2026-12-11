@@ -6,6 +6,10 @@ import tkinter as tk
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageTk
 
+from diagnostics import describe, get_logger
+
+logger = get_logger("ui")
+
 
 # CustomTkinter colour pairs are ordered (light, dark).
 BACKGROUND = ("#EFF1F8", "#10111A")
@@ -130,7 +134,9 @@ def play_alert(root):
         return
     try:
         winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
-    except RuntimeError:
+    except RuntimeError as error:
+        logger.warning("Alert sound could not play, so the window bell was used: %s",
+                       describe(error))
         root.bell()
 
 

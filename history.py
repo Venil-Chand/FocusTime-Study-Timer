@@ -7,6 +7,10 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from diagnostics import describe, get_logger
+
+logger = get_logger("history")
+
 
 @dataclass(frozen=True)
 class StudySession:
@@ -36,10 +40,15 @@ class StudyHistory:
             return []  # The first completed session creates the history folder.
         paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
         for path in paths:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            sessions.append(StudySession(data["subject"], data["minutes"],
-                                         date.fromisoformat(data["completed_on"]),
-                                         session_id=path.stem))
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                sessions.append(StudySession(data["subject"], data["minutes"],
+                                             date.fromisoformat(data["completed_on"]),
+                                             session_id=path.stem))
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                # Name the file, not its contents: the record holds a subject.
+                logger.error("Study record %s could not be read: %s", path.name, describe(error))
+                raise
         return sessions
 
     def save(self, session_id, session):

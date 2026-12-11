@@ -14,6 +14,7 @@ preferences.py use it and they also run where no window is available.
 
 import logging
 from logging.handlers import RotatingFileHandler
+import os
 from pathlib import Path
 import platform
 
@@ -46,7 +47,9 @@ def configure(log_file, max_bytes=256_000, backups=2):
     logger = logging.getLogger(LOGGER_NAME)
     logger.setLevel(logging.INFO)
     log_file = Path(log_file)
-    target = str(log_file.resolve())
+    # FileHandler stores os.path.abspath(), so compare the same spelling.
+    # Path.resolve() would rewrite short names and links and miss a match.
+    target = os.path.abspath(log_file)
     for handler in logger.handlers:
         if isinstance(handler, RotatingFileHandler) and handler.baseFilename == target:
             return True

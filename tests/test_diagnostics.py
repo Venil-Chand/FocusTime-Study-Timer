@@ -51,6 +51,23 @@ class TestLogFile(unittest.TestCase):
         remove_log_files()
         self.assertEqual(self.log_file.read_text(encoding="utf-8").count("only once"), 1)
 
+    def test_configuring_twice_through_another_spelling_of_the_path_adds_one_handler(self):
+        # Windows short names (RUNNER~1) and symbolic links give one file two
+        # spellings. Path.resolve() rewrites them but logging's handler keeps
+        # os.path.abspath(), so the duplicate check must compare like logging.
+        real = self.folder / "real"
+        real.mkdir()
+        link = self.folder / "link"
+        try:
+            link.symlink_to(real, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"Symbolic links unavailable: {error}")
+        diagnostics.configure(link / "desktop.log")
+        diagnostics.configure(link / "desktop.log")
+        handlers = [handler for handler in logging.getLogger("focustime").handlers
+                    if isinstance(handler, RotatingFileHandler)]
+        self.assertEqual(len(handlers), 1)
+
     def test_a_log_folder_that_cannot_be_created_does_not_raise(self):
         # A file where the folder should be makes mkdir fail.
         self.log_file.parent.write_text("not a folder", encoding="utf-8")

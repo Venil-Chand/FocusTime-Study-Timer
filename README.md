@@ -74,7 +74,26 @@ Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move o
 
 **History** groups completed sessions by day, newest first. Use **Older** and **Newer** to browse 50 sessions at a time. **Search subjects** searches across the full history and takes you to the first page of matches. Each day’s heading includes all matching sessions for that day, even when they span two pages. The total at the top covers all saved sessions.
 
-**Remove** deletes a session saved by mistake after you confirm. **Export CSV** saves every session to a spreadsheet file with the date, subject and minutes. FocusTime assigns each record to the local date on which it detects completion. Pauses, breaks, and reset countdowns add no study minutes.
+**Remove** deletes a session saved by mistake after you confirm. **Export CSV** saves every session to a spreadsheet file with the date, subject and minutes. FocusTime dates each record by the local time at which its countdown reached 00:00. Pauses, breaks, reset countdowns and time the computer spent asleep add no study minutes.
+
+### When the computer sleeps
+
+Only time the computer is awake counts as study. If the computer sleeps or hibernates during a study session, the countdown stops at the moment of sleep. When the computer wakes, the session stays **paused** and FocusTime shows *Paused while your computer was asleep*. Select **Resume** when you are ready. The time you studied before the sleep is kept, and a session is never completed just because the computer slept through its end.
+
+Breaks keep counting while the computer sleeps, so a break that ends during the sleep is over when you return. Nothing starts by itself just after waking, even with **Start breaks automatically** or **Start the next study session automatically** turned on. A session that reached 00:00 just before a sleep keeps the date it ended on, even if the computer wakes after midnight.
+
+FocusTime tells awake time from sleep by comparing two system clocks:
+
+| Platform | Stops while asleep | Keeps counting while asleep |
+|---|---|---|
+| Windows | `QueryUnbiasedInterruptTime` | `GetTickCount64` |
+| Linux | `CLOCK_MONOTONIC` | `CLOCK_BOOTTIME` |
+
+Limitations:
+
+- On PCs with **Modern Standby**, Windows may count part of a standby as awake time. FocusTime normally checks its clocks ten times a second, so it also treats any gap of more than 60 seconds in which it could not run as sleep. This was checked on a PC with classic S3 sleep, not on a Modern Standby PC.
+- On other platforms, such as macOS, FocusTime uses `time.monotonic()` and does not assume whether it counts sleep. It still pauses after a gap of more than 60 seconds in which it could not run.
+- The log records which clocks are in use and how long the computer slept, but never your subjects.
 
 FocusTime stores one JSON file per completed session in `~/.focustime/history` and saves settings in `~/.focustime/preferences.json`. Keep the `.focustime` folder to retain both when moving to another computer.
 
@@ -138,6 +157,7 @@ Call `cycle.display()` again while a session is running to see the time go down.
 |---|---|
 | `main.py` | Creates the Tkinter window, connects buttons and keyboard shortcuts to the cycle, sounds alerts and schedules display updates. |
 | `timer.py` | `StudyTimer`: one countdown with start, pause, resume and reset. `format_mmss` shows seconds as MM:SS. |
+| `clocks.py` | The awake and elapsed clocks for each platform, and `AwakeClock`, which leaves sleep out of study time. |
 | `pomodoro.py` | `PomodoroCycle`: the study and break rules. `parse_minutes` checks the durations a student enters. |
 | `history.py` | Saves and reloads completed study sessions as JSON. |
 | `preferences.py` | Loads saved durations, goal, alert choices and theme. |
@@ -153,7 +173,8 @@ Call `cycle.display()` again while a session is running to see the time go down.
 
 - **Classes and properties:** `StudyTimer` and `PomodoroCycle` keep their state in an object, and properties such as `cycle.phase` check the clock each time they are read.
 - **Input validation with exceptions:** bad durations and blank subjects raise `ValueError` with a message a student can understand. `True` and `False` are rejected on purpose, because in Python a `bool` is a kind of `int`.
-- **A clock that only moves forward:** `time.monotonic()` is not affected when the computer's clock is changed, so the countdown cannot jump.
+- **A clock that only moves forward:** the countdown uses clocks that are not affected when the computer's clock is changed, so it cannot jump. Study time uses a clock that also stops while the computer sleeps.
+- **Calling Windows from Python with `ctypes`:** `clocks.py` calls `QueryUnbiasedInterruptTime` in `kernel32.dll` and passes a pointer for Windows to fill in.
 - **Testing with a fake clock:** the timer accepts a `clock` function, so the tests can move time forward by hand.
 - **f-strings** for building messages such as `f"Studying {self.subject}."`.
 - **Logging with named loggers:** each module writes to a child logger such as `focustime.history`. Messages pass up to the `focustime` logger, which owns the one rotating log file.

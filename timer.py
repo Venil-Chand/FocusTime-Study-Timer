@@ -60,6 +60,7 @@ class StudyTimer:
         self._seconds_left_when_paused = float(duration_seconds)
         self._segment_started_at = None
         self._state = "ready"
+        self.finished_at = None
 
     @property
     def state(self):
@@ -136,6 +137,9 @@ class StudyTimer:
         remaining = self._seconds_left_when_paused - elapsed
         if remaining > 0:
             return remaining
+        # The clock reading at which the countdown reached zero, which can be
+        # earlier than now if nothing checked the timer at that moment.
+        self.finished_at = self._segment_started_at + self._seconds_left_when_paused
         self._seconds_left_when_paused = 0.0
         self._segment_started_at = None
         self._state = "finished"

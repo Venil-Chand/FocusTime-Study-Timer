@@ -62,7 +62,8 @@ Open **Settings** to:
 |---|---|
 | Space | Start, pause or resume the countdown (ignored while you type in a text field) |
 | Enter | Start studying from the subject field |
-| Ctrl+R | Reset the countdown |
+| Ctrl+R | Reset the countdown. After more than one minute of study, confirm before discarding the session. The Reset button asks the same question. |
+| Ctrl+L | Return to the Dashboard and focus the Subject field when ready to study |
 | Ctrl+S | Skip the break |
 | Ctrl+1 to Ctrl+4 | Open Dashboard, Analytics, History or Settings |
 

@@ -40,7 +40,8 @@ BEHAVIOUR_SWITCHES = (
 SHORTCUTS = (
     ("Space", "Start, pause or resume the countdown"),
     ("Enter", "Start studying from the subject field"),
-    ("Ctrl+R", "Reset the countdown"),
+    ("Ctrl+R", "Reset (confirm after more than one minute of study)"),
+    ("Ctrl+L", "Focus the subject before starting study"),
     ("Ctrl+S", "Skip the break"),
     ("Ctrl+1 – 4", "Open Dashboard, Analytics, History or Settings"),
 )
@@ -198,9 +199,15 @@ class FocusTimeApp:
                                       primary=True, width=88, height=44)
         self.resume_button = ui.button(controls, "Resume", lambda: self.run_action(self.cycle.resume),
                                        primary=True, width=88, height=44)
-        self.reset_button = ui.button(controls, "Reset", lambda: self.run_action(self.cycle.reset), width=68, height=44)
+        self.reset_button = ui.button(controls, "Reset", self.reset_countdown, width=68, height=44)
         self.skip_button = ui.button(controls, "Skip break", lambda: self.run_action(self.cycle.skip_break),
                                      width=85, height=44)
+        self.action_hints = {
+            control: ui.label(controls, key, size=12, colour_pair=ui.MUTED)
+            for control, key in ((self.start_button, "Space"), (self.pause_button, "Space"),
+                                 (self.resume_button, "Space"), (self.reset_button, "Ctrl+R"),
+                                 (self.skip_button, "Ctrl+S"))
+        }
         self.status = ui.label(form, size=13, colour_pair=ui.MUTED,
                                wraplength=285, justify="center", height=42)
         self.status.pack(fill="x", padx=12, pady=(1, 9))
@@ -396,10 +403,29 @@ class FocusTimeApp:
         self.root.bind("<space>", self.press_primary)
         for key in ("r", "R"):
             self.root.bind(f"<Control-{key}>", lambda event: self.press(self.reset_button))
+        for key in ("l", "L"):
+            self.root.bind(f"<Control-{key}>", self.focus_subject)
         for key in ("s", "S"):
             self.root.bind(f"<Control-{key}>", lambda event: self.press(self.skip_button))
         for number, name in enumerate(self.pages, start=1):
             self.root.bind(f"<Control-Key-{number}>", lambda event, name=name: self.show_page(name))
+
+    def focus_subject(self, event):
+        if self.cycle.phase == "ready":
+            self.show_page("Dashboard")
+            self.subject_entry.focus_set()
+        return "break"
+
+    def reset_countdown(self):
+        timer = self.cycle.timer
+        if self.cycle.phase == "studying" and timer.duration_seconds - timer.seconds_left() > 60:
+            if not messagebox.askyesno("Reset study session?", "Discard the time studied in this session?",
+                                       default="no", parent=self.root):
+                return
+            # The scheduled refresh can finish this session while the dialog is open.
+            if self.cycle.phase != "studying" or self.cycle.timer is not timer:
+                return
+        self.run_action(self.cycle.reset)
 
     def press_primary(self, event):
         """Space starts, pauses or resumes, unless the student is typing."""
@@ -614,9 +640,11 @@ class FocusTimeApp:
                 control.configure(state=target)
             if enabled and not control.winfo_manager():
                 control.grid(row=0, column=column, sticky="ew", padx=(8 if column else 0, 0))
+                self.action_hints[control].grid(row=1, column=column, padx=(8 if column else 0, 0))
             elif not enabled and control.winfo_manager():
                 retired_controls.append(control)
                 control.grid_forget()
+                self.action_hints[control].grid_forget()
         availability = (
             (self.subject_entry, phase == "ready"),
             (self.apply_button, can_edit_durations),

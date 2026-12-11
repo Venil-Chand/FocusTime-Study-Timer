@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import tkinter as tk
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import customtkinter as ctk
 
@@ -19,6 +19,8 @@ from pomodoro import PomodoroCycle
 from preferences import Preferences
 from tests.test_pomodoro import FakeClock
 import ui
+
+REAL_PLAY_ALERT = ui.play_alert
 
 
 class AppTestCase(unittest.TestCase):
@@ -734,3 +736,74 @@ class TestFocusTimeFeatures(AppTestCase):
         self.app.reload_history()
         self.assertEqual(view.total.cget("text"), "25 min")
         self.assertIn("25 min", self.app.analytics.summary.cget("text"))
+
+
+class TestErrorLogging(AppTestCase):
+    """Failures the app handles are written to the FocusTime log, without study details."""
+
+    def test_settings_that_cannot_be_saved_are_logged(self):
+        self.app.goal_entry.delete(0, "end")
+        self.app.goal_entry.insert(0, "60")
+        denied = PermissionError(13, "Permission denied")
+        with patch("main.write_json", side_effect=denied), \
+                self.assertLogs("focustime.app", "ERROR") as captured:
+            self.app.goal_button.invoke()
+        self.assertIn("Settings could not be saved", captured.output[0])
+        self.assertIn("PermissionError", captured.output[0])
+        self.assertIn("Settings could not be saved", self.app.goal_status.cget("text"))
+
+    def test_a_session_that_cannot_be_saved_is_logged_and_kept_for_retry(self):
+        self.app.subject.set("Organic chemistry")
+        self.app.start_button.invoke()
+        self.clock.advance(60)
+        with patch.object(self.history, "save", side_effect=OSError(28, "No space left on device")), \
+                self.assertLogs("focustime.app", "ERROR") as captured:
+            self.app.refresh()
+        self.assertEqual(len(self.app.pending_sessions), 1)
+        self.assertIn("kept for Retry history", captured.output[0])
+        self.assertNotIn("Organic chemistry", "\n".join(captured.output))
+        self.app.retry_button.invoke()
+        self.assertEqual(len(self.history.load()), 1)
+
+    def test_unreadable_history_logs_the_record_and_the_consequence(self):
+        self.history.folder.mkdir(parents=True, exist_ok=True)
+        (self.history.folder / "broken.json").write_text("{", encoding="utf-8")
+        with self.assertLogs("focustime", "ERROR") as captured:
+            self.app.reload_history()
+        self.assertTrue(self.app.history_error)
+        output = "\n".join(captured.output)
+        self.assertIn("broken.json", output)
+        self.assertIn("History unavailable", output)
+        # The timer refreshes every 100 ms. That must not repeat the error in the log.
+        with self.assertNoLogs("focustime", "WARNING"):
+            for _ in range(3):
+                self.wait_for_refresh()
+
+    def test_failed_export_and_remove_are_logged(self):
+        self.history.save("one", StudySession("Maths", 25, date.today()))
+        self.app.reload_history()
+        target = Path(self.settings_file).parent / "export.csv"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(target)), \
+                patch("main.export_csv", side_effect=PermissionError(13, "Permission denied")), \
+                self.assertLogs("focustime.app", "ERROR") as exported:
+            self.app.export_history()
+        self.assertIn("export.csv", exported.output[0])
+        session = self.app.sessions[0]
+        with patch("main.messagebox.askyesno", return_value=True), \
+                patch.object(self.history, "delete", side_effect=OSError(5, "Access is denied")), \
+                self.assertLogs("focustime.app", "ERROR") as removed:
+            self.app.remove_session(session)
+        self.assertIn("one", removed.output[0])
+        self.assertNotIn("Maths", removed.output[0])
+        self.assertEqual(self.app.history_view.message.cget("text"), "The session could not be removed.")
+
+    def test_a_failed_alert_sound_falls_back_to_the_bell_and_is_logged(self):
+        # setUp replaces ui.play_alert with a mock, so call the real function.
+        silent = SimpleNamespace(SND_ALIAS=1, SND_ASYNC=2,
+                                 PlaySound=Mock(side_effect=RuntimeError("no device")))
+        window = Mock()
+        with patch.dict("sys.modules", {"winsound": silent}), \
+                self.assertLogs("focustime.ui", "WARNING") as captured:
+            REAL_PLAY_ALERT(window)
+        window.bell.assert_called_once()
+        self.assertIn("RuntimeError: no device", captured.output[0])

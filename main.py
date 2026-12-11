@@ -10,6 +10,8 @@ from uuid import uuid4
 import customtkinter as ctk
 
 from analytics import AnalyticsView, format_minutes
+import diagnostics
+from diagnostics import describe, get_logger
 from history import StudyHistory, StudySession, export_csv, write_json
 from pomodoro import PomodoroCycle, parse_minutes
 from preferences import Preferences
@@ -17,6 +19,8 @@ from study_views import DailyGoalCard, HistoryView, ProgressStats, RecentSubject
 from timer import format_mmss
 import ui
 
+APP_VERSION = "1.0.0"
+logger = get_logger("app")
 
 # Name, study, short break and long break minutes.
 PRESETS = (
@@ -352,7 +356,7 @@ class FocusTimeApp:
         self.goal_status = ui.label(goal, size=13, colour_pair=ui.MUTED)
         self.goal_status.pack(anchor="w", padx=19, pady=(0, 8))
 
-        ui.label(appearance, "FocusTime 1.0.0", 12, colour_pair=ui.MUTED).pack(anchor="w", padx=19, pady=(0, 8))
+        ui.label(appearance, f"FocusTime {APP_VERSION}", 12, colour_pair=ui.MUTED).pack(anchor="w", padx=19, pady=(0, 8))
 
         shortcuts = ui.card(content)
         shortcuts.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 6))
@@ -441,7 +445,8 @@ class FocusTimeApp:
         if self.settings_file is not None:
             try:
                 write_json(self.settings_file, asdict(self.preferences))
-            except OSError:
+            except OSError as error:
+                logger.error("Settings could not be saved: %s", describe(error))
                 return "Applied for this run. Settings could not be saved."
         return message
 
@@ -661,7 +666,9 @@ class FocusTimeApp:
         for session_id, session in list(self.pending_sessions.items()):
             try:
                 self.history.save(session_id, session)
-            except OSError:
+            except OSError as error:
+                logger.error("A completed session could not be saved and is kept for "
+                             "Retry history: %s", describe(error))
                 self.feedback = "Study history could not be saved. Select Retry history."
                 self.retry_button.pack(padx=16, pady=(0, 12))
                 return False
@@ -674,7 +681,9 @@ class FocusTimeApp:
         today = date.today()
         try:
             sessions = [] if self.history is None else self.history.load()
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            logger.error("Study history could not be loaded, so it shows as History "
+                         "unavailable: %s", describe(error))
             sessions, has_error = [], True
         else:
             has_error = False
@@ -711,7 +720,9 @@ class FocusTimeApp:
             return
         try:
             self.history.delete(session.session_id)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            logger.error("Study record %s could not be removed: %s", session.session_id,
+                         describe(error))
             message = "The session could not be removed."
         else:
             message = f"Removed {session.subject} from {when}."
@@ -729,7 +740,8 @@ class FocusTimeApp:
         path = Path(name)
         try:
             export_csv(self.sessions, path)
-        except OSError:
+        except OSError as error:
+            logger.error("History export to %s failed: %s", path.name, describe(error))
             message = "The history could not be exported."
         else:
             count = len(self.sessions)
@@ -769,8 +781,13 @@ class FocusTimeApp:
 
 
 def main():
-    root = ctk.CTk()
+    """Run FocusTime from source, with the same log file as the packaged app."""
     data = Path.home() / ".focustime"
+    log_file = data / "logs" / "desktop.log"
+    diagnostics.configure(log_file)
+    root = ctk.CTk()
+    diagnostics.report_callback_errors(root, log_file)
+    diagnostics.log_startup(root, APP_VERSION)
     FocusTimeApp(root, history=StudyHistory(data / "history"),
                  settings_file=data / "preferences.json")
     root.mainloop()

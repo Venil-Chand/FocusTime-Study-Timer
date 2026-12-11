@@ -77,6 +77,52 @@ class TestPreferences(unittest.TestCase):
         self.assertEqual(preferences, Preferences())
         self.assertIn("could not be read", error)
 
+    def test_unreadable_settings_are_logged_by_file_name(self):
+        self.path.write_text("{not json", encoding="utf-8")
+        with self.assertLogs("focustime.preferences", "WARNING") as captured:
+            Preferences.load(self.path)
+        self.assertIn("preferences.json", captured.output[0])
+        self.assertIn("JSONDecodeError", captured.output[0])
+
+    def test_missing_settings_are_normal_and_not_logged(self):
+        with self.assertNoLogs("focustime", "DEBUG"):
+            self.assertEqual(Preferences.load(self.path), (Preferences(), ""))
+
+
+class TestHistoryLogging(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.history = StudyHistory(self.folder)
+
+    def test_an_unreadable_record_is_named_in_the_log_without_its_subject(self):
+        self.history.save("good", StudySession("Maths", 25, date(2026, 3, 1)))
+        (self.folder / "broken.json").write_text(
+            json.dumps({"subject": "Secret thesis", "minutes": 0, "completed_on": "2026-03-02"}),
+            encoding="utf-8")
+        with self.assertLogs("focustime.history", "ERROR") as captured:
+            with self.assertRaises(ValueError):
+                self.history.load()
+        line = captured.output[0]
+        self.assertIn("broken.json", line)
+        self.assertIn("ValueError: Session minutes must be a positive integer.", line)
+        self.assertNotIn("Secret thesis", line)
+        self.assertNotIn(str(self.folder), line)
+
+    def test_a_record_with_a_missing_field_is_logged(self):
+        (self.folder / "partial.json").write_text(json.dumps({"minutes": 25}), encoding="utf-8")
+        with self.assertLogs("focustime.history", "ERROR") as captured:
+            with self.assertRaises(KeyError):
+                self.history.load()
+        self.assertIn("partial.json", captured.output[0])
+        self.assertIn("KeyError", captured.output[0])
+
+    def test_reading_good_records_logs_nothing(self):
+        self.history.save("good", StudySession("Maths", 25, date(2026, 3, 1)))
+        with self.assertNoLogs("focustime", "DEBUG"):
+            self.assertEqual(len(self.history.load()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

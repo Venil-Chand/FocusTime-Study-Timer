@@ -78,6 +78,12 @@ Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move o
 
 FocusTime stores one JSON file per completed session in `~/.focustime/history` and saves settings in `~/.focustime/preferences.json`. Keep the `.focustime` folder to retain both when moving to another computer.
 
+### If something goes wrong
+
+FocusTime writes problems it handles, and any unexpected error, to `~/.focustime/logs/desktop.log`. On Windows that is `%USERPROFILE%\.focustime\logs\desktop.log`. For example, if History shows **History unavailable**, the log names the record file that could not be read and says why. Each start adds one line with the FocusTime, Python, Tk and Windows versions.
+
+The log contains file names, error messages and version numbers. It does not contain your subjects or study minutes. It keeps at most about 750 KB: the current file and two older ones. Attach it when you report a problem.
+
 ## Ask Codex about your study time
 
 The local **FocusTime** plugin answers questions using the same completed sessions as the desktop dashboard. From the repository folder, install it with the Codex CLI:
@@ -135,6 +141,8 @@ Call `cycle.display()` again while a session is running to see the time go down.
 | `pomodoro.py` | `PomodoroCycle`: the study and break rules. `parse_minutes` checks the durations a student enters. |
 | `history.py` | Saves and reloads completed study sessions as JSON. |
 | `preferences.py` | Loads saved durations, goal, alert choices and theme. |
+| `diagnostics.py` | Sets up the rotating log file and records start-up details and errors. |
+| `desktop.py` | Starts the packaged Windows app and reports start-up failures. |
 | `ui.py` | Defines the themes, mode colours, shared widgets, alert sound and countdown ring. |
 | `study_views.py` | Displays the daily goal, progress tiles, recent subjects and grouped session history. |
 | `analytics.py` | Groups sessions by date and subject, works out streaks and weekly totals, and embeds Matplotlib charts. |
@@ -148,6 +156,7 @@ Call `cycle.display()` again while a session is running to see the time go down.
 - **A clock that only moves forward:** `time.monotonic()` is not affected when the computer's clock is changed, so the countdown cannot jump.
 - **Testing with a fake clock:** the timer accepts a `clock` function, so the tests can move time forward by hand.
 - **f-strings** for building messages such as `f"Studying {self.subject}."`.
+- **Logging with named loggers:** each module writes to a child logger such as `focustime.history`. Messages pass up to the `focustime` logger, which owns the one rotating log file.
 
 ## License
 

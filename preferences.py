@@ -3,6 +3,10 @@
 from dataclasses import dataclass
 import json
 
+from diagnostics import describe, get_logger
+
+logger = get_logger("preferences")
+
 
 @dataclass(frozen=True)
 class Preferences:
@@ -35,7 +39,9 @@ class Preferences:
                 if type(value) is not bool:
                     raise ValueError("Invalid switch setting")
         except FileNotFoundError:
-            return cls(), ""
-        except (OSError, ValueError, TypeError, OverflowError):
+            return cls(), ""  # Normal on the first run, so nothing to log.
+        except (OSError, ValueError, TypeError, OverflowError) as error:
+            logger.warning("Settings in %s could not be read, so defaults are used: %s",
+                           path.name, describe(error))
             return cls(), "Saved settings could not be read. FocusTime is using defaults."
         return preferences, ""

@@ -5,8 +5,12 @@ means: a study session, a short break, or a long break.
 
 A study session is counted only when its countdown reaches 00:00.
 Reset and skipped time do not add a completed session.
+
+Study countdowns use an AwakeClock, so time the computer spends asleep is
+never study time. Breaks keep counting while it sleeps.
 """
 
+from clocks import AwakeClock, system_clocks
 from timer import StudyTimer
 
 
@@ -62,8 +66,21 @@ class PomodoroCycle:
         long_break_minutes=15,
         on_study_completed=None,
         on_break_completed=None,
+        clocks=None,
     ):
-        self._clock = clock
+        if clock is not None:
+            # One clock for every countdown, as the tests and packaging check use.
+            # It cannot tell awake time from sleep.
+            self._study_clock = self._break_clock = clock
+            self.clock_name = "one injected clock"
+        else:
+            clocks = system_clocks() if clocks is None else clocks
+            self._study_clock = AwakeClock(clocks)
+            self._break_clock = clocks.elapsed
+            self.clock_name = clocks.name
+        # When the last study session reached 00:00, as a wall-clock datetime.
+        # None when the clock cannot convert to wall time.
+        self.completed_at = None
         self.on_study_completed = on_study_completed
         self.on_break_completed = on_break_completed
         self.study_minutes = parse_minutes(study_minutes)
@@ -194,9 +211,9 @@ class PomodoroCycle:
         if self._phase == "ready":
             self._prepare_timer(self.study_minutes)
         elif self._phase == "break_suggested" and self._suggested_break == "long":
-            self._prepare_timer(self.long_break_minutes)
+            self._prepare_timer(self.long_break_minutes, for_break=True)
         elif self._phase == "break_suggested":
-            self._prepare_timer(self.short_break_minutes)
+            self._prepare_timer(self.short_break_minutes, for_break=True)
 
     def start_study(self):
         """Start one study countdown. Returns False if that is not allowed."""
@@ -266,9 +283,25 @@ class PomodoroCycle:
             return
         self.timer.reset()
 
-    def _prepare_timer(self, minutes):
+    def check_sleep(self):
+        """Pause a running study session if the computer slept since the last check.
+
+        Returns (seconds asleep, whether a study session was paused). The study
+        countdown already left the sleep out; pausing lets the student decide
+        when to carry on. A paused session stays paused, and breaks keep going.
+        """
+        take_sleep = getattr(self._study_clock, "take_sleep", None)
+        asleep = take_sleep() if take_sleep is not None else 0.0
+        if not asleep:
+            return 0.0, False
+        self._refresh()  # A session that ran out before the sleep still counts.
+        paused = self._phase == "studying" and self.timer.pause()
+        return asleep, paused
+
+    def _prepare_timer(self, minutes, for_break=False):
         """Create the one countdown used by this cycle."""
-        self.timer = StudyTimer(minutes * 60, clock=self._clock)
+        clock = self._break_clock if for_break else self._study_clock
+        self.timer = StudyTimer(minutes * 60, clock=clock)
 
     def _refresh(self):
         """Notice a countdown that reached 00:00 since the last check."""
@@ -282,6 +315,9 @@ class PomodoroCycle:
     def _offer_break(self):
         """Count the finished study session and choose the next break."""
         study_minutes = self.timer.duration_seconds // 60
+        wall_time_at = getattr(self._study_clock, "wall_time_at", None)
+        self.completed_at = (wall_time_at(self.timer.finished_at)
+                             if wall_time_at is not None else None)
         self._completed_in_cycle += 1
         if self._completed_in_cycle >= 4:
             self._suggested_break = "long"
@@ -292,7 +328,7 @@ class PomodoroCycle:
             self._break_kind = "short"
             minutes = self.short_break_minutes
         self._phase = "break_suggested"
-        self._prepare_timer(minutes)
+        self._prepare_timer(minutes, for_break=True)
         if self.on_study_completed is not None:
             self.on_study_completed(self.subject, study_minutes)
 

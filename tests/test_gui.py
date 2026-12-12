@@ -2,7 +2,7 @@
 
 from collections import Counter
 import csv
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,6 +18,7 @@ from main import FocusTimeApp
 from pomodoro import PomodoroCycle
 from preferences import Preferences
 from tests.test_pomodoro import FakeClock
+from tests.test_sleep import FakeClocks
 import ui
 
 REAL_PLAY_ALERT = ui.play_alert
@@ -807,3 +808,110 @@ class TestErrorLogging(AppTestCase):
             REAL_PLAY_ALERT(window)
         window.bell.assert_called_once()
         self.assertIn("RuntimeError: no device", captured.output[0])
+
+
+class TestSleepHandling(unittest.TestCase):
+    """The app with clocks that can sleep: Option A from issue #15.
+
+    The dates are far from today, so a session dated with date.today()
+    instead of its real completion time cannot pass by coincidence.
+    """
+
+    def setUp(self):
+        try:
+            self.root = ctk.CTk()
+        except tk.TclError as error:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail(f"Tk window required in CI: {error}")
+            self.skipTest(f"Tk window unavailable: {error}")
+        self.root.withdraw()
+        sound = patch("ui.play_alert")
+        self.play_alert = sound.start()
+        self.addCleanup(sound.stop)
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.history = StudyHistory(self.folder / "history")
+        self.open_app(datetime(2031, 3, 14, 9, 0))
+
+    def open_app(self, start, root=None):
+        self.fake = FakeClocks(start)
+        cycle = PomodoroCycle(clocks=self.fake, study_minutes=1, short_break_minutes=2,
+                              long_break_minutes=3)
+        self.app = FocusTimeApp(root or self.root, cycle, self.history,
+                                self.folder / "preferences.json")
+        self.addCleanup(self.app.close)
+
+    def stay_awake(self, seconds, step=10):
+        while seconds > 0:
+            self.fake.advance(min(step, seconds))
+            seconds -= step
+            self.app.refresh()
+
+    def test_waking_leaves_the_session_paused_and_says_why(self):
+        app = self.app
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        self.stay_awake(20)
+        self.fake.sleep(3 * 3600)
+        app.refresh()
+        self.assertEqual(app.cycle.timer_state, "paused")
+        self.assertIn("asleep", app.status.cget("text"))
+        self.assertTrue(app.resume_button.winfo_manager())
+        self.assertEqual(self.root.title(), "00:40 · Paused — FocusTime")
+        self.assertEqual(self.history.load(), [])
+        self.stay_awake(300)
+        self.assertEqual(app.countdown.cget("text"), "00:40")
+        app.resume_button.invoke()
+        self.stay_awake(40)
+        self.assertEqual(self.history.load(), [StudySession("Maths", 1, date(2031, 3, 14))])
+
+    def test_nothing_starts_by_itself_just_after_waking(self):
+        app = self.app
+        for name in ("auto_start_breaks", "auto_start_study"):
+            app.behaviour_switches[name].toggle()
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        self.stay_awake(60)
+        self.assertEqual(app.cycle.phase, "on_break")  # Started automatically while awake.
+        self.fake.sleep(3600)  # The 2-minute break ends during the sleep.
+        app.refresh()
+        self.assertEqual(app.cycle.phase, "ready")
+        self.assertEqual(app.cycle.timer_state, "ready")
+
+    def test_a_session_ending_before_a_sleep_over_midnight_is_saved_once_with_its_date(self):
+        self.app.close()
+        self.open_app(datetime(2031, 3, 14, 23, 58, 30), root=self.new_root())
+        app = self.app
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        self.stay_awake(55)
+        self.fake.advance(5.5)  # The countdown ends at 23:59:30, before the next refresh.
+        self.fake.sleep(8 * 3600)
+        for _ in range(3):
+            app.refresh()
+        self.assertEqual(app.cycle.phase, "break_suggested")
+        app.close()
+        self.assertEqual(self.history.load(), [StudySession("Maths", 1, date(2031, 3, 14))])
+
+    def test_restarting_keeps_one_record_and_does_not_report_a_sleep(self):
+        app = self.app
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        self.stay_awake(20)
+        self.fake.sleep(3600)
+        self.stay_awake(10)
+        app.resume_button.invoke()
+        self.stay_awake(40)
+        app.close()
+        self.open_app(datetime(2031, 3, 15, 8, 0), root=self.new_root())
+        self.app.refresh()
+        self.assertEqual(self.app.feedback, "")
+        self.assertEqual(self.app.cycle.check_sleep(), (0.0, False))
+        self.assertEqual([(s.subject, s.minutes, s.completed_on) for s in self.app.sessions],
+                         [("Maths", 1, date(2031, 3, 14))])
+
+    def new_root(self):
+        root = ctk.CTk()
+        root.withdraw()
+        return root

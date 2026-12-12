@@ -69,6 +69,7 @@ class FocusTimeApp:
         self.update_id = None
         self.cycle.on_study_completed = self.study_completed
         self.cycle.on_break_completed = self.break_completed
+        logger.info("Countdown clocks: %s", self.cycle.clock_name)
 
         ctk.set_appearance_mode(self.preferences.theme)
         root.title("FocusTime")
@@ -508,20 +509,30 @@ class FocusTimeApp:
 
     def study_completed(self, subject, minutes):
         if self.history is not None:
-            self.record_session(subject, minutes)
+            # Date the session by when its countdown reached 00:00, which may
+            # be before a sleep that ended after midnight.
+            completed_at = self.cycle.completed_at
+            self.record_session(subject, minutes,
+                                completed_at.date() if completed_at is not None else None)
         self.finished.append("study")
 
     def break_completed(self):
         self.finished.append("break")
 
-    def countdown_finished(self, kind):
-        """Alert the student and, if they chose it, start the next countdown."""
+    def countdown_finished(self, kind, woke=False):
+        """Alert the student and, if they chose it, start the next countdown.
+
+        Nothing starts by itself just after the computer wakes, because the
+        student may not be there: Windows can wake a computer for updates.
+        """
         if self.closing:
             return
         if self.preferences.sound:
             ui.play_alert(self.root)
         if self.preferences.bring_to_front:
             self.bring_to_front()
+        if woke:
+            return
         if kind == "study" and self.preferences.auto_start_breaks:
             self.cycle.start_break()
         elif kind == "break" and self.preferences.auto_start_study:
@@ -538,10 +549,23 @@ class FocusTimeApp:
         self.root.attributes("-topmost", True)
         self.root.after(400, self.root.attributes, "-topmost", False)
 
+    def noticed_sleep(self, asleep, paused):
+        """Explain a study session that FocusTime paused because the computer slept."""
+        minutes = round(asleep / 60)
+        logger.info("The computer was asleep for about %d min%s.", minutes,
+                    "; the study session was paused" if paused else "")
+        if paused:
+            self.feedback = "Paused while your computer was asleep. Select Resume to continue."
+
     def refresh(self):
+        # Check for sleep first, so a countdown that ended during it is handled
+        # as part of waking up.
+        asleep, paused = self.cycle.check_sleep()
+        if asleep:
+            self.noticed_sleep(asleep, paused)
         self.cycle.phase  # Notice a countdown that reached 00:00.
         while self.finished:
-            self.countdown_finished(self.finished.pop(0))
+            self.countdown_finished(self.finished.pop(0), woke=bool(asleep))
         phase = self.cycle.phase
         state = self.cycle.timer_state
         timer = self.cycle.timer
@@ -658,8 +682,9 @@ class FocusTimeApp:
             message = "Break reset. Start it again or skip it."
         self.status.configure(text=self.feedback or message)
 
-    def record_session(self, subject, minutes):
-        self.pending_sessions[uuid4().hex] = StudySession(subject, minutes, date.today())
+    def record_session(self, subject, minutes, completed_on=None):
+        completed_on = date.today() if completed_on is None else completed_on
+        self.pending_sessions[uuid4().hex] = StudySession(subject, minutes, completed_on)
         self.save_pending_sessions()
 
     def save_pending_sessions(self):

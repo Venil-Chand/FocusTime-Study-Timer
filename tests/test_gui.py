@@ -410,7 +410,8 @@ class TestFocusTimeApp(AppTestCase):
             app.start_button.invoke()
             self.assertEqual(app.cycle.phase, "studying")
             self.clock.advance(120)
-            app.reset_button.invoke()
+            with patch("main.messagebox.askyesno", return_value=True):
+                app.reset_button.invoke()
             saved = StudyHistory(self.history.folder).load()
             self.assertEqual(
                 Counter((row.subject, row.minutes, row.completed_on) for row in saved),
@@ -575,6 +576,55 @@ class TestFocusTimeFeatures(AppTestCase):
             self.assertTrue(self.root.bind(f"<Control-Key-{number}>"))
         self.assertTrue(self.root.bind("<Control-r>"))
         self.assertTrue(self.root.bind("<Control-s>"))
+
+    def test_shortcuts_focus_subject_and_confirm_lost_study(self):
+        app = self.app
+        app.cycle.set_durations(5, 2, 3)
+        app.subject.set("Music theory")
+        self.root.deiconify()
+        app.show_page("Settings")
+        self.root.update()
+        self.root.focus_force()
+
+        def send(key):
+            self.root.focus_get().event_generate(f"<Control-{key}>")
+            self.root.update()
+
+        send("l")
+        self.assertEqual(app.current_page, "Dashboard")
+        self.assertIs(self.root.focus_get(), app.subject_entry._entry)
+        with patch("main.messagebox.askyesno", return_value=False) as confirm:
+            send("r")
+            self.assertEqual(app.subject.get(), "Music theory")
+            app.start_button.invoke()
+            self.clock.advance(60)
+            app.reset_button.invoke()
+            self.assertEqual(app.cycle.phase, "ready")
+            confirm.assert_not_called()
+
+            app.start_button.invoke()
+            self.clock.advance(61)
+            app.pause_button.invoke()
+            self.clock.advance(120)
+            send("r")
+            confirm.assert_called_once()
+            self.assertEqual(app.cycle.timer_state, "paused")
+            confirm.return_value = True
+            app.reset_button.invoke()
+            self.assertEqual(confirm.call_count, 2)
+            self.assertEqual(app.cycle.phase, "ready")
+            self.assertEqual(self.history.load(), [])
+
+    def test_shortcut_hints_follow_visible_controls(self):
+        app = self.app
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        hints = app.reset_button.master.grid_slaves(row=1)
+        self.assertCountEqual([hint.cget("text") for hint in hints], ["Space", "Ctrl+R"])
+        self.clock.advance(60)
+        app.refresh()
+        hints = app.skip_button.master.grid_slaves(row=1)
+        self.assertCountEqual([hint.cget("text") for hint in hints], ["Space", "Ctrl+S"])
 
     def test_presets_fill_apply_and_lock_during_a_countdown(self):
         app = self.app

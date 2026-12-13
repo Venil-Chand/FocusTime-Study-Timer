@@ -123,7 +123,9 @@ class StudyChart:
         self.frame.pack(fill="x", padx=14, pady=(2, 8))
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.frame)
         self.widget = self.canvas.get_tk_widget()
-        self.widget.configure(highlightthickness=0, borderwidth=0)
+        # Matplotlib's key bindings would make the chart a Tab stop that shows
+        # no focus and does nothing, so leave it out of the Tab order.
+        self.widget.configure(highlightthickness=0, borderwidth=0, takefocus=0)
         self.widget.place(relwidth=1, relheight=1)
         self.canvas.mpl_connect("resize_event", self.scale_figure)
         self.axes = self.figure.add_subplot()
@@ -247,6 +249,7 @@ class AnalyticsView:
             height=ui.CONTROL_HEIGHT, corner_radius=10, font=("Segoe UI", 13, "bold"),
         )
         self.mode_switch.set(self.mode)
+        ui.keyboard_segments(self.mode_switch, self.set_mode)
         self.mode_switch.grid(row=1, column=0, sticky="w")
         self.filter = ui.dropdown(top, list(self.subject_options), self.select_subject,
                                   width=174, dynamic_resizing=False)

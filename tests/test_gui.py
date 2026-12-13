@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 from types import SimpleNamespace
 import tkinter as tk
 import unittest
@@ -54,6 +55,37 @@ class AppTestCase(unittest.TestCase):
         done = tk.BooleanVar(self.root, value=False)
         self.root.after(130, done.set, True)
         self.root.wait_variable(done)
+
+    def give_keyboard_focus(self, widget=None):
+        """Show the window and wait until the desktop gives it keyboard focus.
+
+        Tk drops key events while its window has no keyboard focus, and a
+        desktop can refuse or delay focus, for example while you type in
+        another window. Then the test is skipped locally, but fails in CI.
+        """
+        target = widget or self.root
+        self.root.deiconify()
+        deadline = time.perf_counter() + 2
+        while True:
+            target.focus_force()
+            self.root.update()
+            if self.root.focus_get() is not None:
+                return
+            if time.perf_counter() > deadline:
+                break
+            time.sleep(0.02)
+        message = "The test window did not get keyboard focus from the desktop."
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            self.fail(message)
+        self.skipTest(message)
+
+    def send_key(self, sequence):
+        """Press a key in the focused widget, the way a person would."""
+        if self.root.focus_get() is None:
+            # The desktop took the focus away: give it back to the same widget.
+            self.give_keyboard_focus(self.root.focus_lastfor())
+        self.root.focus_get().event_generate(sequence)
+        self.root.update()
 
 
 class TestFocusTimeApp(AppTestCase):
@@ -581,20 +613,15 @@ class TestFocusTimeFeatures(AppTestCase):
         app = self.app
         app.cycle.set_durations(5, 2, 3)
         app.subject.set("Music theory")
-        self.root.deiconify()
         app.show_page("Settings")
-        self.root.update()
-        self.root.focus_force()
+        self.give_keyboard_focus()
 
-        def send(key):
-            self.root.focus_get().event_generate(f"<Control-{key}>")
-            self.root.update()
-
-        send("l")
+        self.send_key("<Control-l>")
         self.assertEqual(app.current_page, "Dashboard")
-        self.assertIs(self.root.focus_get(), app.subject_entry._entry)
+        # Tk's own record of the window's focus does not depend on the desktop.
+        self.assertIs(self.root.focus_lastfor(), app.subject_entry._entry)
         with patch("main.messagebox.askyesno", return_value=False) as confirm:
-            send("r")
+            self.send_key("<Control-r>")
             self.assertEqual(app.subject.get(), "Music theory")
             app.start_button.invoke()
             self.clock.advance(60)
@@ -606,7 +633,7 @@ class TestFocusTimeFeatures(AppTestCase):
             self.clock.advance(61)
             app.pause_button.invoke()
             self.clock.advance(120)
-            send("r")
+            self.send_key("<Control-r>")
             confirm.assert_called_once()
             self.assertEqual(app.cycle.timer_state, "paused")
             confirm.return_value = True
@@ -641,39 +668,32 @@ class TestFocusTimeFeatures(AppTestCase):
 
     def test_keyboard_focus_follows_timer_actions_in_the_window(self):
         app = self.app
-        self.root.deiconify()
-        self.root.update()
-        app.subject_entry.focus_force()
-        self.root.update()
-
-        def send_key(key):
-            self.root.focus_get().event_generate(f"<{key}>")
-            self.root.update()
+        self.give_keyboard_focus(app.subject_entry)
 
         app.subject.set("Maths")
-        send_key("space")
+        self.send_key("<space>")
         self.assertEqual(app.subject.get().strip(), "Maths")
         self.assertIn(" ", app.subject.get())
         self.assertEqual(app.cycle.phase, "ready")
-        send_key("Return")
+        self.send_key("<Return>")
         self.assertEqual(app.cycle.timer_state, "running")
-        send_key("space")
+        self.send_key("<space>")
         self.assertEqual(app.cycle.timer_state, "paused")
-        send_key("Return")
+        self.send_key("<Return>")
         self.assertEqual(app.cycle.timer_state, "running")
         self.clock.advance(60)
         app.refresh()
         self.root.update()
-        send_key("Return")
+        self.send_key("<Return>")
         self.assertEqual(app.cycle.phase, "on_break")
         tk.Misc.focus_set(app.skip_button)
-        send_key("Return")
+        self.send_key("<Return>")
         self.assertEqual(app.cycle.phase, "ready")
         app.subject.set("")
         tk.Misc.focus_set(app.recent_subjects.buttons[0])
-        send_key("Return")
+        self.send_key("<Return>")
         self.assertEqual(app.subject.get(), "Maths")
-        send_key("Return")
+        self.send_key("<Return>")
         self.assertEqual(app.cycle.phase, "studying")
 
     def test_progress_tiles_show_streak_week_and_total(self):

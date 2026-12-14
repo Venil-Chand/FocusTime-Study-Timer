@@ -72,7 +72,14 @@ class AppTestCase(unittest.TestCase):
         FocusTime binds their keys. CustomTkinter's focus_set() and
         focus_force() would pick a label inside them instead.
         """
-        self.wait_for_focus(lambda: tk.Misc.focus_force(control), control)
+        def request_focus():
+            # Only ask the desktop when the window has lost the focus: asking
+            # again and again can make it refuse for a while.
+            if self.root.focus_get() is None:
+                tk.Misc.focus_force(control)
+            else:
+                tk.Misc.focus_set(control)
+        self.wait_for_focus(request_focus, control)
 
     def wait_for_focus(self, request_focus, expected=None):
         """Ask for focus until the window (or the expected widget) has it.
@@ -974,21 +981,28 @@ class TestKeyboardAccess(AppTestCase):
 
     def test_page_follows_keyboard_focus_and_page_down_reaches_the_charts(self):
         app = self.app
-        self.root.geometry("790x460")
-        app.show_page("Settings")
-        self.focus_control(app.goal_button)
-        self.assertShown(app.goal_button)
-        self.focus_control(app.preset_buttons[(25, 5, 15)])
-        self.assertShown(app.preset_buttons[(25, 5, 15)])
+        self.add_sessions(*(f"Subject {number}" for number in range(8)))
+        self.root.geometry("790x460")  # The smallest window.
+        for page in ("Settings", "History", "Dashboard"):
+            app.show_page(page)
+            for stop in self.tab_stops():
+                if ui.scroll_area(stop) is not None:  # The sidebar does not scroll.
+                    self.focus_control(stop)
+                    self.assertShown(stop)
 
         app.show_page("Analytics")
         self.focus_control(app.analytics.current_period)
         chart = app.analytics.comparison.frame
         with self.assertRaises(AssertionError):
             self.assertShown(chart)
-        self.send_key("<Next>")
+        canvas = ui.scroll_area(chart)
+        for _ in range(5):
+            self.send_key("<Next>")
+        self.assertEqual(canvas.yview()[1], 1.0)
         self.assertShown(chart)
-        self.send_key("<Prior>")
+        for _ in range(5):
+            self.send_key("<Prior>")
+        self.assertEqual(canvas.yview()[0], 0.0)
         self.assertShown(app.analytics.current_period)
 
     def test_page_stays_put_when_the_window_gets_the_focus_back(self):

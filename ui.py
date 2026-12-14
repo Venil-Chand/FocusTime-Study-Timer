@@ -1,6 +1,6 @@
 """FocusTime's shared colours and desktop widgets."""
 
-from math import cos, radians, sin
+from math import ceil, cos, floor, radians, sin
 import tkinter as tk
 
 import customtkinter as ctk
@@ -284,11 +284,17 @@ def scroll_into_view(widget, margin=8):
     top = canvas.canvasy(widget.winfo_rooty() - canvas.winfo_rooty())
     bottom = top + widget.winfo_height()
     if top - margin < shown_from:
-        first = top - margin
+        first, whole_steps = top - margin, floor
     elif bottom + margin > shown_from + visible:
-        first = bottom + margin - visible
+        first, whole_steps = bottom + margin - visible, ceil
     else:
         return
+    # Tk scrolls in steps of yscrollincrement (CustomTkinter uses 30 pixels on
+    # Linux), rounding to the nearest step. Round away from the widget instead,
+    # so that none of it stays hidden.
+    step = canvas.winfo_fpixels(canvas.cget("yscrollincrement"))
+    if step > 0:
+        first = whole_steps(first / step) * step
     canvas.yview_moveto(max(0, first - contents[1]) / total)
 
 

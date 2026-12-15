@@ -2,6 +2,7 @@
 
 from math import ceil, cos, floor, radians, sin
 import tkinter as tk
+import weakref
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageTk
@@ -82,6 +83,10 @@ def button(parent, text, command, primary=False, **kwargs):
     return control
 
 
+# Controls that take the keyboard focus on their own frame, where their keys are bound.
+FOCUS_TARGETS = weakref.WeakSet()
+
+
 def focus_when_enabled(control):
     """Let the Tab key stop on a control only while it is enabled and shown.
 
@@ -90,6 +95,27 @@ def focus_when_enabled(control):
     """
     tk.Frame.configure(control, takefocus=lambda path: int(
         control.cget("state") == "normal" and control.winfo_viewable()))
+    FOCUS_TARGETS.add(control)
+
+
+def keep_focus_on_controls(root):
+    """Move the focus from a label inside a control to the control itself.
+
+    CustomTkinter's focus() focuses a label inside a button, switch or
+    dropdown. On Windows it does this by itself after every theme change,
+    when it hides and shows the window to recolour the title bar. The keys
+    are bound on the control, so without this they would stop working.
+    """
+    def redirect(event):
+        widget = event.widget
+        if not isinstance(widget, tk.Misc) or widget in FOCUS_TARGETS:
+            return
+        control = widget.master
+        while control is not None and control not in FOCUS_TARGETS:
+            control = control.master
+        if control is not None:
+            tk.Misc.focus_set(control)
+    root.bind_all("<FocusIn>", redirect, add="+")
 
 
 def keyboard_button(control):
@@ -310,9 +336,10 @@ def keep_focus_in_view(root):
     def follow(event):
         nonlocal last
         widget = event.widget
-        # Tk also tells the frames around the control, and other windows such
-        # as dialogs, about the change: only follow the control in this window.
-        if (not isinstance(widget, tk.Misc) or widget.winfo_toplevel() is not root
+        # Tk also tells the frames around the control, other windows such as
+        # dialogs, and the window itself (Windows focuses it first when the
+        # window comes back) about the change: only follow controls.
+        if (not isinstance(widget, tk.Misc) or widget is root or widget.winfo_toplevel() is not root
                 or widget is not widget.focus_lastfor() or widget is last):
             return
         last = widget

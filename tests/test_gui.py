@@ -82,23 +82,42 @@ class AppTestCase(unittest.TestCase):
         self.wait_for_focus(request_focus, control)
 
     def wait_for_focus(self, request_focus, expected=None):
-        """Ask for focus until the window (or the expected widget) has it.
+        """Ask for focus until the window (or the expected widget) has it."""
+        self.show_window()
 
-        If the desktop never gives it, skip the test locally, but fail on
-        GitHub Actions so that keyboard tests can't silently stop running.
-        """
-        self.root.deiconify()
-        deadline = time.perf_counter() + 2
-        while True:
-            request_focus()
-            self.root.update()
+        def has_focus():
             focused = self.root.focus_get()
             if focused is not None and (expected is None or focused is expected):
+                return True
+            request_focus()
+            return False
+
+        request_focus()
+        self.wait_until(has_focus, "The test window did not get keyboard focus from the desktop.")
+
+    def show_window(self):
+        """Show the window and wait until the desktop has put it on the screen."""
+        # Only show a hidden or minimised window: on Windows, deiconify() on a
+        # window that is already shown moves the focus to the window itself.
+        if self.root.state() in ("withdrawn", "iconic"):
+            self.root.deiconify()
+        self.wait_until(self.root.winfo_viewable, "The desktop did not show the test window.")
+
+    def wait_until(self, ready, message):
+        """Let Tk run until ready() is true, for up to 2 seconds.
+
+        If it never is, the desktop is in the way, for example while you use
+        another window: skip the test locally, but fail on GitHub Actions so
+        that window tests can't silently stop running.
+        """
+        deadline = time.perf_counter() + 2
+        while True:
+            self.root.update()
+            if ready():
                 return
             if time.perf_counter() > deadline:
                 break
             time.sleep(0.02)
-        message = "The test window did not get keyboard focus from the desktop."
         if os.environ.get("GITHUB_ACTIONS") == "true":
             self.fail(message)
         self.skipTest(message)
@@ -117,14 +136,16 @@ class AppTestCase(unittest.TestCase):
 
     def tab_stops(self):
         """The controls that the Tab key visits on the page shown, in order."""
-        self.root.deiconify()
-        self.root.update()
+        self.show_window()
         stops, widget = [], self.root
         while True:
             widget = widget.tk_focusNext()
             if widget is None or widget is self.root or widget in stops:
-                return stops
+                break
             stops.append(widget)
+        # The sidebar alone has four, so an empty list means Tab found nothing.
+        self.assertGreaterEqual(len(stops), 4, "the Tab key found no controls")
+        return stops
 
 
 class TestFocusTimeApp(AppTestCase):
@@ -856,6 +877,12 @@ class TestKeyboardAccess(AppTestCase):
             self.history.save(f"session-{index}", StudySession(subject, 25, date.today()))
         self.app.reload_history()
 
+    def let_tk_run(self, milliseconds=50):
+        """Process events and short timers, such as CustomTkinter's refocus on Windows."""
+        done = tk.BooleanVar(self.root, value=False)
+        self.root.after(milliseconds, done.set, True)
+        self.root.wait_variable(done)
+
     def assertShown(self, widget):
         """Fail unless the whole widget is inside its page's scrolled view."""
         canvas = ui.scroll_area(widget)
@@ -885,6 +912,16 @@ class TestKeyboardAccess(AppTestCase):
         self.focus_control(app.theme_menu)
         self.send_key("<Down>")
         self.assertEqual((app.theme_menu.get(), ctk.get_appearance_mode()), ("Light", "Light"))
+        # On Windows, CustomTkinter hides and shows the window to recolour the
+        # title bar, then focuses a label inside the dropdown. Windows may not
+        # activate the window again by itself, so give it the focus back, as a
+        # click on the window would.
+        def focus_back():
+            if self.root.focus_get() is None:
+                tk.Misc.focus_force(self.root.focus_lastfor())
+        self.wait_for_focus(focus_back)
+        self.let_tk_run(100)
+        self.assertIs(self.root.focus_lastfor(), app.theme_menu)
         saved, _ = Preferences.load(self.settings_file)
         self.assertEqual(saved.theme, "Light")
         self.send_key("<Down>")
@@ -1019,11 +1056,26 @@ class TestKeyboardAccess(AppTestCase):
         ok.pack()
         self.wait_for_focus(ok.focus_force, ok)
         dialog.destroy()
+        # Windows gives the focus to the window itself first.
+        self.wait_for_focus(self.root.focus_force, self.root)
         self.focus_control(app.goal_button)
         self.assertEqual(canvas.yview()[0], 0.0)
         # Moving to another control still scrolls to it.
         self.focus_control(app.goal_entry._entry)
         self.assertShown(app.goal_entry)
+
+    def test_focus_on_a_label_inside_a_control_moves_to_the_control(self):
+        # CustomTkinter's focus() picks a label inside the control, as it does
+        # by itself on Windows after a theme change. The keys are on the control.
+        app = self.app
+        app.show_page("Settings")
+        for control in (app.theme_menu, app.apply_button, app.behaviour_switches["sound"]):
+            def focus_inner_label(control=control):
+                if self.root.focus_get() is None:
+                    self.root.focus_force()
+                control.focus()
+            self.wait_for_focus(focus_inner_label)
+            self.assertIs(self.root.focus_lastfor(), control)
 
     def test_focus_stays_in_the_history_list_after_remove(self):
         app = self.app

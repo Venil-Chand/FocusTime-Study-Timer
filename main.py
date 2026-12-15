@@ -89,6 +89,7 @@ class FocusTimeApp:
                                         self.remove_session, self.export_history)
         self.build_settings()
         self.bind_shortcuts()
+        ui.keep_focus_on_controls(root)
         ui.keep_focus_in_view(root)
         self.reload_history()
         self.show_page("Dashboard")

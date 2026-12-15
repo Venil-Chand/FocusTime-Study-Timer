@@ -2,6 +2,7 @@
 
 from collections import Counter
 from itertools import groupby
+import tkinter as tk
 
 import customtkinter as ctk
 
@@ -219,7 +220,25 @@ class HistoryView:
         self.page += step
         self.render()
 
+    def remove_buttons(self):
+        return [remove for _, _, remove in self.entries if remove is not None]
+
     def render(self):
+        # Rebuilding the list destroys the Remove button that has the keyboard
+        # focus, and Tk would then give the focus to the window. Remember the
+        # button's place and focus the one that takes it, or the search field.
+        buttons = self.remove_buttons()
+        focused = self.root.focus_lastfor()
+        place = next((index for index, button in enumerate(buttons) if button is focused), None)
+        self.build_list()
+        if place is not None:
+            buttons = self.remove_buttons()
+            if buttons:
+                tk.Misc.focus_set(buttons[min(place, len(buttons) - 1)])
+            else:
+                self.search.focus_set()
+
+    def build_list(self):
         for widget in self.widgets:
             widget.destroy()
         self.widgets.clear()

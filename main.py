@@ -44,6 +44,7 @@ SHORTCUTS = (
     ("Ctrl+L", "Focus the subject before starting study"),
     ("Ctrl+S", "Skip the break"),
     ("Ctrl+1 – 4", "Open Dashboard, Analytics, History or Settings"),
+    ("Page Up / Down", "Scroll the page"),
 )
 
 
@@ -88,6 +89,8 @@ class FocusTimeApp:
                                         self.remove_session, self.export_history)
         self.build_settings()
         self.bind_shortcuts()
+        ui.keep_focus_on_controls(root)
+        ui.keep_focus_in_view(root)
         self.reload_history()
         self.show_page("Dashboard")
         self.tick()
@@ -112,6 +115,7 @@ class FocusTimeApp:
         self.timer_link = ui.button(self.workspace, "", lambda: self.show_page("Dashboard"),
                                     width=146)
         self.pages = {}
+        self.page_contents = {}
         self.nav_buttons = {}
 
     def add_page(self, name):
@@ -130,6 +134,7 @@ class FocusTimeApp:
         return page
 
     def show_page(self, name):
+        focused = self.root.focus_lastfor()
         for key, page in self.pages.items():
             nav = self.nav_buttons[key]
             if key == name:
@@ -142,6 +147,10 @@ class FocusTimeApp:
                 nav.configure(fg_color="transparent", text_color=ui.MUTED)
         self.heading.configure(text=name)
         self.current_page = name
+        # Tk still sends key presses to a focused control after its page is
+        # hidden, so move the focus to the sidebar button of the page shown.
+        if any(ui.contains(page, focused) for key, page in self.pages.items() if key != name):
+            tk.Misc.focus_set(self.nav_buttons[name])
         self.refresh()
 
     def scroll_page(self, name):
@@ -150,6 +159,7 @@ class FocusTimeApp:
                                         scrollbar_button_color=ui.BORDER,
                                         scrollbar_button_hover_color=ui.MUTED)
         content.pack(fill="both", expand=True)
+        self.page_contents[name] = content
         return content
 
     def build_dashboard(self):
@@ -410,6 +420,10 @@ class FocusTimeApp:
             self.root.bind(f"<Control-{key}>", lambda event: self.press(self.skip_button))
         for number, name in enumerate(self.pages, start=1):
             self.root.bind(f"<Control-Key-{number}>", lambda event, name=name: self.show_page(name))
+        # Page Up and Page Down reach content below the last control, such as charts.
+        for key, pages in (("<Prior>", -1), ("<Next>", 1)):
+            self.root.bind(key, lambda event, pages=pages: ui.scroll_by_pages(
+                self.page_contents[self.current_page], pages))
 
     def focus_subject(self, event):
         if self.cycle.phase == "ready":
@@ -623,6 +637,8 @@ class FocusTimeApp:
         if window_title != self.window_title:
             self.root.title(window_title)
             self.window_title = window_title
+        # Hidden controls that may have the keyboard focus.
+        retired_controls = []
         if self.current_page != "Dashboard" and phase != "ready":
             caption = f"Paused {mode.lower()}" if state == "paused" else mode
             timer_text = f"{caption}  ·  {display}   ›"
@@ -631,6 +647,7 @@ class FocusTimeApp:
             if not self.timer_link.winfo_manager():
                 self.timer_link.grid(row=0, column=0, sticky="e", padx=3, pady=(0, 14))
         elif self.timer_link.winfo_manager():
+            retired_controls.append(self.timer_link)
             self.timer_link.grid_forget()
         completed = self.cycle.completed_in_cycle
         current = completed if phase == "studying" else None
@@ -657,7 +674,6 @@ class FocusTimeApp:
             (self.reset_button, state in ("running", "paused"), 1),
             (self.skip_button, on_break, 2),
         )
-        retired_controls = []
         for control, enabled, column in actions:
             target = "normal" if enabled else "disabled"
             if control.cget("state") != target:
@@ -685,13 +701,17 @@ class FocusTimeApp:
                     widget.configure(fg_color=ui.ACCENT if enabled else ui.FIELD,
                                      hover_color=ui.ACCENT_HOVER if enabled else ui.SELECTED,
                                      text_color=ui.ON_ACCENT if enabled else ui.TEXT)
-        if retired_controls and self.current_page == "Dashboard":
-            focused = self.root.focus_get()
+        if retired_controls:
+            # Tk's record of the window's focus, which does not depend on the desktop.
+            focused = self.root.focus_lastfor()
             if focused in retired_controls or getattr(focused, "master", None) in retired_controls:
-                primary = next((control for control, enabled, column in actions
-                                if enabled and column == 0), self.root)
+                if self.current_page == "Dashboard":
+                    target = next((control for control, enabled, column in actions
+                                   if enabled and column == 0), self.root)
+                else:
+                    target = self.nav_buttons[self.current_page]
                 # Keyboard bindings are on the button frame, not its inner label.
-                tk.Misc.focus_set(primary)
+                tk.Misc.focus_set(target)
         self.recent_subjects.set_enabled(phase == "ready")
         self.settings_status.configure(
             text=self.settings_feedback if can_edit_durations

@@ -63,29 +63,89 @@ class AppTestCase(unittest.TestCase):
         desktop can refuse or delay focus, for example while you type in
         another window. Then the test is skipped locally, but fails in CI.
         """
-        target = widget or self.root
-        self.root.deiconify()
+        self.wait_for_focus((widget or self.root).focus_force)
+
+    def focus_control(self, control):
+        """Give keyboard focus to the exact Tk window that the Tab key stops on.
+
+        Buttons, switches and dropdowns take focus on their own frame, where
+        FocusTime binds their keys. CustomTkinter's focus_set() and
+        focus_force() would pick a label inside them instead.
+        """
+        def request_focus():
+            # Only ask the desktop when the window has lost the focus: asking
+            # again and again can make it refuse for a while.
+            if self.root.focus_get() is None:
+                tk.Misc.focus_force(control)
+            else:
+                tk.Misc.focus_set(control)
+        self.wait_for_focus(request_focus, control)
+
+    def wait_for_focus(self, request_focus, expected=None):
+        """Ask for focus until the window (or the expected widget) has it."""
+        self.show_window()
+
+        def has_focus():
+            focused = self.root.focus_get()
+            if focused is not None and (expected is None or focused is expected):
+                return True
+            request_focus()
+            return False
+
+        request_focus()
+        self.wait_until(has_focus, "The test window did not get keyboard focus from the desktop.")
+
+    def show_window(self):
+        """Show the window and wait until the desktop has put it on the screen."""
+        # Only show a hidden or minimised window: on Windows, deiconify() on a
+        # window that is already shown moves the focus to the window itself.
+        if self.root.state() in ("withdrawn", "iconic"):
+            self.root.deiconify()
+        self.wait_until(self.root.winfo_viewable, "The desktop did not show the test window.")
+
+    def wait_until(self, ready, message):
+        """Let Tk run until ready() is true, for up to 2 seconds.
+
+        If it never is, the desktop is in the way, for example while you use
+        another window: skip the test locally, but fail on GitHub Actions so
+        that window tests can't silently stop running.
+        """
         deadline = time.perf_counter() + 2
         while True:
-            target.focus_force()
             self.root.update()
-            if self.root.focus_get() is not None:
+            if ready():
                 return
             if time.perf_counter() > deadline:
                 break
             time.sleep(0.02)
-        message = "The test window did not get keyboard focus from the desktop."
         if os.environ.get("GITHUB_ACTIONS") == "true":
             self.fail(message)
         self.skipTest(message)
 
     def send_key(self, sequence):
         """Press a key in the focused widget, the way a person would."""
-        if self.root.focus_get() is None:
+        focused = self.root.focus_get()
+        if focused is None:
             # The desktop took the focus away: give it back to the same widget.
-            self.give_keyboard_focus(self.root.focus_lastfor())
-        self.root.focus_get().event_generate(sequence)
+            focused = self.root.focus_lastfor()
+            self.focus_control(focused)
+        # No update() between the focus check and the key, so the focus
+        # can't change in between.
+        focused.event_generate(sequence)
         self.root.update()
+
+    def tab_stops(self):
+        """The controls that the Tab key visits on the page shown, in order."""
+        self.show_window()
+        stops, widget = [], self.root
+        while True:
+            widget = widget.tk_focusNext()
+            if widget is None or widget is self.root or widget in stops:
+                break
+            stops.append(widget)
+        # The sidebar alone has four, so an empty list means Tab found nothing.
+        self.assertGreaterEqual(len(stops), 4, "the Tab key found no controls")
+        return stops
 
 
 class TestFocusTimeApp(AppTestCase):
@@ -807,6 +867,231 @@ class TestFocusTimeFeatures(AppTestCase):
         self.app.reload_history()
         self.assertEqual(view.total.cget("text"), "25 min")
         self.assertIn("25 min", self.app.analytics.summary.cget("text"))
+
+
+class TestKeyboardAccess(AppTestCase):
+    """Every control works from the keyboard, and the focus stays where you can see it."""
+
+    def add_sessions(self, *subjects):
+        for index, subject in enumerate(subjects):
+            self.history.save(f"session-{index}", StudySession(subject, 25, date.today()))
+        self.app.reload_history()
+
+    def let_tk_run(self, milliseconds=50):
+        """Process events and short timers, such as CustomTkinter's refocus on Windows."""
+        done = tk.BooleanVar(self.root, value=False)
+        self.root.after(milliseconds, done.set, True)
+        self.root.wait_variable(done)
+
+    def assertShown(self, widget):
+        """Fail unless the whole widget is inside its page's scrolled view."""
+        canvas = ui.scroll_area(widget)
+        self.assertIsInstance(canvas, tk.Canvas)
+        top = widget.winfo_rooty() - canvas.winfo_rooty()
+        self.assertGreaterEqual(top, 0, "the widget is above the visible part of the page")
+        self.assertLessEqual(top + widget.winfo_height(), canvas.winfo_height(),
+                             "the widget is below the visible part of the page")
+
+    def test_dropdowns_and_view_switch_are_tab_stops_but_charts_are_not(self):
+        app = self.app
+        app.show_page("Settings")
+        self.assertIn(app.theme_menu, self.tab_stops())
+        app.show_page("Analytics")
+        stops = self.tab_stops()
+        self.assertIn(app.analytics.mode_switch, stops)
+        self.assertIn(app.analytics.filter, stops)
+        charts = (app.analytics.trend.widget, app.analytics.comparison.widget)
+        self.assertEqual([stop for stop in stops if stop in charts], [])
+
+    def test_dropdown_keys_choose_items_and_open_the_list(self):
+        app = self.app
+        app.subject.set("Maths")  # Space on the window would start studying.
+        app.theme_menu.set("Dark")
+        app.set_theme("Dark")
+        app.show_page("Settings")
+        self.focus_control(app.theme_menu)
+        self.send_key("<Down>")
+        self.assertEqual((app.theme_menu.get(), ctk.get_appearance_mode()), ("Light", "Light"))
+        # On Windows, CustomTkinter hides and shows the window to recolour the
+        # title bar, then focuses a label inside the dropdown. Windows may not
+        # activate the window again by itself, so give it the focus back, as a
+        # click on the window would.
+        def focus_back():
+            if self.root.focus_get() is None:
+                tk.Misc.focus_force(self.root.focus_lastfor())
+        self.wait_for_focus(focus_back)
+        self.let_tk_run(100)
+        self.assertIs(self.root.focus_lastfor(), app.theme_menu)
+        saved, _ = Preferences.load(self.settings_file)
+        self.assertEqual(saved.theme, "Light")
+        self.send_key("<Down>")
+        self.assertEqual(app.theme_menu.get(), "Light")
+        self.send_key("<Up>")
+        self.assertEqual((app.theme_menu.get(), ctk.get_appearance_mode()), ("Dark", "Dark"))
+        with patch.object(ctk.CTkOptionMenu, "_open_dropdown_menu") as open_list:
+            for key in ("<space>", "<Return>", "<Alt-Down>"):
+                self.send_key(key)
+        self.assertEqual(open_list.call_count, 3)
+        self.assertEqual(app.cycle.timer_state, "ready")
+
+        self.add_sessions("Maths", "Python")
+        app.show_page("Analytics")
+        self.focus_control(app.analytics.filter)
+        self.send_key("<Down>")
+        self.assertEqual(app.analytics.filter.get(), "Subject · Maths")
+        self.assertIn("25 min  ·  1 session", app.analytics.summary.cget("text"))
+
+    def test_arrow_keys_switch_between_daily_and_monthly(self):
+        app = self.app
+        analytics = app.analytics
+        app.subject.set("Maths")
+        app.show_page("Analytics")
+        self.focus_control(analytics.mode_switch)
+        self.send_key("<Right>")
+        self.assertEqual((analytics.mode, analytics.mode_switch.get()), ("Monthly", "Monthly"))
+        self.assertEqual(analytics.period_label.cget("text"), "Month (YYYY-MM)")
+        self.send_key("<Right>")
+        self.assertEqual(analytics.mode, "Monthly")
+        self.send_key("<Left>")
+        self.assertEqual((analytics.mode, analytics.mode_switch.get()), ("Daily", "Daily"))
+        self.send_key("<space>")
+        self.assertEqual(analytics.mode, "Monthly")
+        self.assertEqual(app.cycle.timer_state, "ready")
+
+    def test_tab_skips_greyed_out_controls(self):
+        app = self.app
+        self.add_sessions("Maths")
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        for page in app.pages:
+            app.show_page(page)
+            greyed = [stop for stop in self.tab_stops() if stop.cget("state") == "disabled"]
+            self.assertEqual(greyed, [], page)
+        app.reset_button.invoke()
+        app.show_page("Settings")
+        self.assertIn(app.apply_button, self.tab_stops())
+        app.show_page("Dashboard")
+        self.assertIn(app.recent_subjects.buttons[0], self.tab_stops())
+
+    def test_keys_do_not_reach_a_field_on_a_hidden_page(self):
+        app = self.app
+        self.give_keyboard_focus(app.subject_entry)
+        # A mouse click on the sidebar runs the same command.
+        app.nav_buttons["Settings"].invoke()
+        self.assertIs(self.root.focus_lastfor(), app.nav_buttons["Settings"])
+        self.send_key("<KeyPress-x>")
+        self.assertEqual(app.subject.get(), "")
+
+        app.show_page("Dashboard")
+        app.subject_entry.focus_set()
+        self.root.update()
+        self.send_key("<Control-Key-3>")
+        self.assertEqual(app.current_page, "History")
+        self.assertIs(self.root.focus_lastfor(), app.nav_buttons["History"])
+        self.send_key("<KeyPress-x>")
+        self.assertEqual(app.subject.get(), "")
+
+    def test_space_still_works_after_the_timer_link_hides(self):
+        app = self.app
+        app.subject.set("Maths")
+        app.start_button.invoke()
+        app.show_page("History")
+        self.focus_control(app.timer_link)
+        self.send_key("<Return>")
+        self.assertEqual(app.current_page, "Dashboard")
+        self.assertIs(self.root.focus_lastfor(), app.pause_button)
+        self.send_key("<space>")
+        self.assertEqual(app.cycle.timer_state, "paused")
+
+        # A break that ends while you browse hides the link on that page.
+        app.resume_button.invoke()
+        self.clock.advance(60)
+        app.refresh()
+        app.start_button.invoke()
+        app.show_page("History")
+        self.focus_control(app.timer_link)
+        self.clock.advance(120)
+        app.refresh()
+        self.assertEqual(app.cycle.phase, "ready")
+        self.assertFalse(app.timer_link.winfo_manager())
+        self.assertIs(self.root.focus_lastfor(), app.nav_buttons["History"])
+
+    def test_page_follows_keyboard_focus_and_page_down_reaches_the_charts(self):
+        app = self.app
+        self.add_sessions(*(f"Subject {number}" for number in range(8)))
+        self.root.geometry("790x460")  # The smallest window.
+        for page in ("Settings", "History", "Dashboard"):
+            app.show_page(page)
+            for stop in self.tab_stops():
+                if ui.scroll_area(stop) is not None:  # The sidebar does not scroll.
+                    self.focus_control(stop)
+                    self.assertShown(stop)
+
+        app.show_page("Analytics")
+        self.focus_control(app.analytics.current_period)
+        chart = app.analytics.comparison.frame
+        with self.assertRaises(AssertionError):
+            self.assertShown(chart)
+        canvas = ui.scroll_area(chart)
+        for _ in range(5):
+            self.send_key("<Next>")
+        self.assertEqual(canvas.yview()[1], 1.0)
+        self.assertShown(chart)
+        for _ in range(5):
+            self.send_key("<Prior>")
+        self.assertEqual(canvas.yview()[0], 0.0)
+        self.assertShown(app.analytics.current_period)
+
+    def test_page_stays_put_when_the_window_gets_the_focus_back(self):
+        app = self.app
+        self.root.geometry("790x460")
+        app.show_page("Settings")
+        self.focus_control(app.goal_button)
+        canvas = ui.scroll_area(app.goal_button)
+        canvas.yview_moveto(0)  # The student scrolls back up with the mouse wheel.
+        self.root.update()
+        # A dialog takes the focus, closes, and the same control gets it back.
+        dialog = tk.Toplevel(self.root)
+        ok = tk.Button(dialog, text="OK")
+        ok.pack()
+        self.wait_for_focus(ok.focus_force, ok)
+        dialog.destroy()
+        # Windows gives the focus to the window itself first.
+        self.wait_for_focus(self.root.focus_force, self.root)
+        self.focus_control(app.goal_button)
+        self.assertEqual(canvas.yview()[0], 0.0)
+        # Moving to another control still scrolls to it.
+        self.focus_control(app.goal_entry._entry)
+        self.assertShown(app.goal_entry)
+
+    def test_focus_on_a_label_inside_a_control_moves_to_the_control(self):
+        # CustomTkinter's focus() picks a label inside the control, as it does
+        # by itself on Windows after a theme change. The keys are on the control.
+        app = self.app
+        app.show_page("Settings")
+        for control in (app.theme_menu, app.apply_button, app.behaviour_switches["sound"]):
+            def focus_inner_label(control=control):
+                if self.root.focus_get() is None:
+                    self.root.focus_force()
+                control.focus()
+            self.wait_for_focus(focus_inner_label)
+            self.assertIs(self.root.focus_lastfor(), control)
+
+    def test_focus_stays_in_the_history_list_after_remove(self):
+        app = self.app
+        view = app.history_view
+        self.add_sessions("Maths", "Python", "Music")
+        app.show_page("History")
+        self.focus_control(view.remove_buttons()[1])
+        with patch("main.messagebox.askyesno", return_value=True):
+            self.send_key("<Return>")
+            self.assertEqual(len(self.history.load()), 2)
+            self.assertIs(self.root.focus_lastfor(), view.remove_buttons()[1])
+            self.send_key("<Return>")
+            self.assertIs(self.root.focus_lastfor(), view.remove_buttons()[0])
+            self.send_key("<Return>")
+        self.assertEqual(self.history.load(), [])
+        self.assertIs(self.root.focus_lastfor().master, view.search)
 
 
 class TestErrorLogging(AppTestCase):

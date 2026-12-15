@@ -1,7 +1,8 @@
 """FocusTime's shared colours and desktop widgets."""
 
-from math import cos, radians, sin
+from math import ceil, cos, floor, radians, sin
 import tkinter as tk
+import weakref
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageTk
@@ -82,9 +83,44 @@ def button(parent, text, command, primary=False, **kwargs):
     return control
 
 
+# Controls that take the keyboard focus on their own frame, where their keys are bound.
+FOCUS_TARGETS = weakref.WeakSet()
+
+
+def focus_when_enabled(control):
+    """Let the Tab key stop on a control only while it is enabled and shown.
+
+    Tk calls this function each time Tab moves, so a greyed-out control is
+    skipped, the way Windows skips disabled buttons.
+    """
+    tk.Frame.configure(control, takefocus=lambda path: int(
+        control.cget("state") == "normal" and control.winfo_viewable()))
+    FOCUS_TARGETS.add(control)
+
+
+def keep_focus_on_controls(root):
+    """Move the focus from a label inside a control to the control itself.
+
+    CustomTkinter's focus() focuses a label inside a button, switch or
+    dropdown. On Windows it does this by itself after every theme change,
+    when it hides and shows the window to recolour the title bar. The keys
+    are bound on the control, so without this they would stop working.
+    """
+    def redirect(event):
+        widget = event.widget
+        if not isinstance(widget, tk.Misc) or widget in FOCUS_TARGETS:
+            return
+        control = widget.master
+        while control is not None and control not in FOCUS_TARGETS:
+            control = control.master
+        if control is not None:
+            tk.Misc.focus_set(control)
+    root.bind_all("<FocusIn>", redirect, add="+")
+
+
 def keyboard_button(control):
     """Add keyboard activation and a visible focus border to a CTk button."""
-    tk.Frame.configure(control, takefocus=True)
+    focus_when_enabled(control)
     border_width = control.cget("border_width")
     border_colour = control.cget("border_color")
 
@@ -112,7 +148,7 @@ def switch(parent, text, command):
         text_color=TEXT, fg_color=("#B7C4D2", "#56708F"), progress_color=ACCENT,
         button_color=("#2E4257", "#F1F6FC"), button_hover_color=("#12253A", "#FFFFFF"),
     )
-    tk.Frame.configure(control, takefocus=True)
+    focus_when_enabled(control)
 
     def toggle(event):
         control.toggle()
@@ -168,12 +204,154 @@ def entry(parent, **kwargs):
 
 
 def dropdown(parent, values, command, **kwargs):
-    return ctk.CTkOptionMenu(
+    """A dropdown that also works from the keyboard.
+
+    Up and Down choose the previous or next item, like a Windows list box.
+    Space, Enter and Alt+Down open the list.
+    """
+    control = ctk.CTkOptionMenu(
         parent, values=values, command=command, height=CONTROL_HEIGHT, corner_radius=10, fg_color=FIELD,
         button_color=BORDER, button_hover_color=SELECTED, text_color=TEXT,
         dropdown_fg_color=SURFACE, dropdown_text_color=TEXT, dropdown_hover_color=SELECTED,
         font=("Segoe UI", 13), dropdown_font=("Segoe UI", 13), **kwargs,
     )
+    focus_when_enabled(control)
+    bind_keys(control, {
+        ("<Up>",): lambda: choose_next(control, command, -1),
+        ("<Down>",): lambda: choose_next(control, command, 1),
+        ("<space>", "<Return>", "<Alt-Down>"): lambda: open_dropdown(control),
+    })
+    return control
+
+
+def keyboard_segments(control, command):
+    """Let the arrow keys move between the parts of a segmented button.
+
+    Space and Enter choose the next part, going back to the first after the last.
+    """
+    focus_when_enabled(control)
+    bind_keys(control, {
+        ("<Left>", "<Up>"): lambda: choose_next(control, command, -1),
+        ("<Right>", "<Down>"): lambda: choose_next(control, command, 1),
+        ("<space>", "<Return>"): lambda: choose_next(control, command, 1, wrap=True),
+    })
+
+
+def bind_keys(control, actions):
+    """Bind keys on the control's own frame, the window that Tab gives focus to.
+
+    Returning "break" stops the window's shortcuts, so Space here does not
+    also start the timer.
+    """
+    for keys, action in actions.items():
+        for key in keys:
+            tk.Misc.bind(control, key, lambda event, action=action: action() or "break")
+
+
+def choose_next(control, command, step, wrap=False):
+    """Select the previous or next value and run the control's command."""
+    values = list(control.cget("values"))
+    if control.cget("state") != "normal" or not values:
+        return
+    current = control.get()
+    index = values.index(current) if current in values else 0
+    index = (index + step) % len(values) if wrap else max(0, min(len(values) - 1, index + step))
+    if values[index] != current:
+        control.set(values[index])
+        command(values[index])
+
+
+def open_dropdown(control):
+    """Open a dropdown's list from the keyboard.
+
+    CustomTkinter 6.0.0 has no public way to open the list, so this calls the
+    method that its own mouse click uses. If a later version renames it, the
+    keyboard tests fail; Up and Down still choose items without the list.
+    """
+    if control.cget("state") == "normal" and control.cget("values"):
+        control._open_dropdown_menu()
+
+
+def contains(container, widget):
+    """Is the widget inside the container (or the container itself)?"""
+    while widget is not None:
+        if widget is container:
+            return True
+        widget = widget.master
+    return False
+
+
+def scroll_area(widget):
+    """Return the Tk canvas that scrolls the widget's page, or None.
+
+    CTkScrollableFrame draws its contents on a Tk canvas, which is its tkinter
+    master. CustomTkinter 6.0.0 has no public scroll method, so FocusTime
+    scrolls that canvas with Tk's own canvas commands.
+    """
+    while widget is not None and not isinstance(widget, ctk.CTkScrollableFrame):
+        widget = widget.master
+    return widget.master if widget is not None else None
+
+
+def scroll_into_view(widget, margin=8):
+    """Scroll the page just enough to show the whole widget."""
+    canvas = scroll_area(widget)
+    if canvas is None:
+        return
+    widget.update_idletasks()
+    contents = canvas.bbox("all")
+    if contents is None:
+        return
+    total = contents[3] - contents[1]
+    visible = canvas.winfo_height()
+    if total <= visible:
+        return
+    shown_from = canvas.canvasy(0)
+    top = canvas.canvasy(widget.winfo_rooty() - canvas.winfo_rooty())
+    bottom = top + widget.winfo_height()
+    if top - margin < shown_from:
+        first, whole_steps = top - margin, floor
+    elif bottom + margin > shown_from + visible:
+        first, whole_steps = bottom + margin - visible, ceil
+    else:
+        return
+    # Tk scrolls in steps of yscrollincrement (CustomTkinter uses 30 pixels on
+    # Linux), rounding to the nearest step. Round away from the widget instead,
+    # so that none of it stays hidden.
+    step = canvas.winfo_fpixels(canvas.cget("yscrollincrement"))
+    if step > 0:
+        first = whole_steps(first / step) * step
+    canvas.yview_moveto(max(0, first - contents[1]) / total)
+
+
+def keep_focus_in_view(root):
+    """Scroll each page so the control that gets keyboard focus is visible.
+
+    Tk also sends FocusIn when the window gets the focus back, for example
+    after a dialog closes or the student switches apps. The same control then
+    gets the focus again, and the page stays where the student scrolled it.
+    """
+    last = None
+
+    def follow(event):
+        nonlocal last
+        widget = event.widget
+        # Tk also tells the frames around the control, other windows such as
+        # dialogs, and the window itself (Windows focuses it first when the
+        # window comes back) about the change: only follow controls.
+        if (not isinstance(widget, tk.Misc) or widget is root or widget.winfo_toplevel() is not root
+                or widget is not widget.focus_lastfor() or widget is last):
+            return
+        last = widget
+        scroll_into_view(widget)
+    root.bind_all("<FocusIn>", follow, add="+")
+
+
+def scroll_by_pages(content, pages):
+    """Scroll a page up or down by one screen (Page Up and Page Down)."""
+    canvas = scroll_area(content)
+    if canvas is not None and canvas.yview() != (0.0, 1.0):
+        canvas.yview_scroll(pages, "pages")
 
 
 class TimerRing(tk.Canvas):

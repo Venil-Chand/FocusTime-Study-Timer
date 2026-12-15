@@ -66,8 +66,9 @@ Open **Settings** to:
 | Ctrl+L | Return to the Dashboard and focus the Subject field when ready to study |
 | Ctrl+S | Skip the break |
 | Ctrl+1 to Ctrl+4 | Open Dashboard, Analytics, History or Settings |
+| Page Up / Page Down | Scroll the page, for example to reach the charts below the last control |
 
-Press Tab to move between controls and Space or Enter to use the one that is highlighted.
+Press Tab to move between controls and Space or Enter to use the one that is highlighted. Tab skips controls that are greyed out, and the page scrolls to show the control you reach. In a dropdown such as the theme or the Analytics subject, Up and Down choose the previous or next item, and Space, Enter or Alt+Down opens the list. In Analytics, the arrow keys switch between Daily and Monthly.
 
 ## Study analytics
 

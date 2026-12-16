@@ -73,6 +73,13 @@ class TestStudyHistory(unittest.TestCase):
 
 
 class TestPreferences(unittest.TestCase):
+    def test_windows_utf8_marker_preserves_saved_theme(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            path.write_text('{"theme":"Light"}', encoding="utf-8-sig")
+            prefs, error = Preferences.load(path)
+            self.assertEqual((prefs.theme, error), ("Light", ""))
+
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)

@@ -36,6 +36,16 @@ class TestFocusTimePlugin(unittest.TestCase):
             runpy.run_path(str(SCRIPT), run_name="__main__")
         return stopped.exception.code, output.getvalue(), errors.getvalue()
 
+    def test_windows_utf8_marker_is_accepted_by_app_and_plugin(self):
+        session = StudySession("Maths", 12, date.today())
+        self.store.save("one", session)
+        path = self.store.record_path("one")
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+        self.assertEqual(self.store.load(), [session])
+        code, output, errors = self.query("today")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertEqual(json.loads(output)["total_minutes"], 12)
+
     def test_current_day_reads_completed_sessions_without_revealing_subjects(self):
         self.store.save("one", StudySession("Maths", 25, date.today()))
         self.store.save("two", StudySession("Biology", 15, date.today()))

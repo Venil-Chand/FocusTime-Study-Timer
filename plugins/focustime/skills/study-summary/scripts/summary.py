@@ -21,7 +21,7 @@ def summarize(history_dir, period, today, by_subject=False):
     for path in paths:
         if path.suffix.lower() != ".json":
             continue
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         completed = date.fromisoformat(data["completed_on"])
         subject = data["subject"]
         duration = data["minutes"]

@@ -25,7 +25,7 @@ class Preferences:
         if path is None:
             return cls(), ""
         try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
+            saved = json.loads(path.read_text(encoding="utf-8-sig"))
             preferences = cls(**saved)
             if preferences.theme not in ("Dark", "Light"):
                 raise ValueError("Invalid theme")

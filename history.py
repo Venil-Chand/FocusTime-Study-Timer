@@ -42,7 +42,7 @@ class StudyHistory:
         paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
         for path in paths:
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
                 sessions.append(StudySession(data["subject"], data["minutes"],
                                              date.fromisoformat(data["completed_on"]),
                                              session_id=path.stem))

@@ -3,11 +3,16 @@
 from datetime import date
 import unittest
 
-from analytics import period_report, study_streak, study_totals, week_totals
+from analytics import ranked_subjects, period_report, study_streak, study_totals, week_totals
 from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_equal_totals_and_casefolded_names_have_a_stable_order(self):
+        expected = [("Python", 20), ("python", 20)]
+        self.assertEqual(ranked_subjects(dict(reversed(expected))), expected)
+        self.assertEqual(ranked_subjects(dict(expected)), expected)
+
     def test_daily_and_monthly_buckets_cross_the_year_boundary(self):
         today = date(2026, 1, 2)
         sessions = [

@@ -1,6 +1,7 @@
 """Store completed study sessions as JSON in the user's home folder."""
 
 import csv
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 import json
@@ -41,7 +42,7 @@ class StudyHistory:
         paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
         for path in paths:
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
                 sessions.append(StudySession(data["subject"], data["minutes"],
                                              date.fromisoformat(data["completed_on"]),
                                              session_id=path.stem))
@@ -79,28 +80,34 @@ def export_csv(sessions, path):
     A subject that starts with =, +, - or @ gets a leading apostrophe, so a
     spreadsheet shows it as text instead of running it as a formula.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
     rows = sorted(sessions, key=lambda session: session.completed_on)
     # utf-8-sig adds the marker Excel needs to show accented subjects correctly.
-    with path.open("w", encoding="utf-8-sig", newline="") as stream:
+    with atomic_text_writer(path, encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(["Date", "Subject", "Minutes"])
         for session in rows:
             subject = session.subject
-            if subject[0] in "=+-@\t\r":
+            if subject[0] in "\t\r\n" or subject.lstrip().startswith(("=", "+", "-", "@")):
                 subject = "'" + subject
             writer.writerow([session.completed_on.isoformat(), subject, session.minutes])
 
 
 def write_json(path, data):
     """Replace a JSON file only after its new contents have been written."""
+    with atomic_text_writer(path) as stream:
+        json.dump(data, stream, ensure_ascii=False)
+
+
+@contextmanager
+def atomic_text_writer(path, *, encoding="utf-8", newline=None):
+    """Publish a completed file in one replace operation on the same volume."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+    stream = NamedTemporaryFile(mode="w", encoding=encoding, newline=newline, dir=path.parent,
                                 suffix=".tmp", delete=False)
     temporary = Path(stream.name)
     try:
         with stream:
-            json.dump(data, stream, ensure_ascii=False)
+            yield stream
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)

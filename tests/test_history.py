@@ -18,6 +18,23 @@ class TestStudyHistory(unittest.TestCase):
         self.folder = Path(folder.name)
         self.history = StudyHistory(self.folder)
 
+    def test_export_protects_formulas_after_whitespace(self):
+        path = self.folder / "report.csv"
+        names = ["  =1+1", "\n@SUM(A1)", "  Maths"]
+        export_csv([StudySession(name, 5, date.today()) for name in names], path)
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual([row[1] for row in rows[1:]], ["'" + names[0], "'" + names[1], names[2]])
+
+    def test_failed_csv_write_preserves_existing_export(self):
+        path = self.folder / "report.csv"
+        path.write_bytes(b"previous export")
+        sessions = [StudySession("Maths", 5, date.today()), StudySession("\ud800", 5, date.today())]
+        with self.assertRaises(UnicodeEncodeError):
+            export_csv(sessions, path)
+        self.assertEqual(path.read_bytes(), b"previous export")
+        self.assertEqual(list(self.folder.iterdir()), [path])
+
     def test_loaded_sessions_know_their_record_and_remove_deletes_it(self):
         self.history.save("first", StudySession("Maths", 25, date(2026, 3, 1)))
         self.history.save("second", StudySession("Python", 15, date(2026, 3, 2)))
@@ -56,6 +73,13 @@ class TestStudyHistory(unittest.TestCase):
 
 
 class TestPreferences(unittest.TestCase):
+    def test_windows_utf8_marker_preserves_saved_theme(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            path.write_text('{"theme":"Light"}', encoding="utf-8-sig")
+            prefs, error = Preferences.load(path)
+            self.assertEqual((prefs.theme, error), ("Light", ""))
+
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)

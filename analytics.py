@@ -47,7 +47,7 @@ def study_totals(sessions, today, subject=None):
 
 
 def ranked_subjects(minutes_by_subject):
-    return sorted(minutes_by_subject.items(), key=lambda item: (-item[1], item[0].casefold()))
+    return sorted(minutes_by_subject.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
 
 
 def period_report(sessions, today, selected, by_month, subject=None):
@@ -301,7 +301,7 @@ class AnalyticsView:
         self.sessions = sessions
         self.has_error = has_error
         selected = self.filter.get()
-        names = sorted({session.subject for session in sessions}, key=str.casefold)
+        names = sorted({session.subject for session in sessions}, key=lambda name: (name.casefold(), name))
         self.subject_options = {"All Subjects": None, **{f"Subject · {name}": name for name in names}}
         self.filter.configure(values=list(self.subject_options))
         self.filter.set(selected if selected in self.subject_options else "All Subjects")

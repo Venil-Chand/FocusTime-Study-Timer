@@ -18,6 +18,14 @@ class TestStudyHistory(unittest.TestCase):
         self.folder = Path(folder.name)
         self.history = StudyHistory(self.folder)
 
+    def test_export_protects_formulas_after_whitespace(self):
+        path = self.folder / "report.csv"
+        names = ["  =1+1", "\n@SUM(A1)", "  Maths"]
+        export_csv([StudySession(name, 5, date.today()) for name in names], path)
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual([row[1] for row in rows[1:]], ["'" + names[0], "'" + names[1], names[2]])
+
     def test_loaded_sessions_know_their_record_and_remove_deletes_it(self):
         self.history.save("first", StudySession("Maths", 25, date(2026, 3, 1)))
         self.history.save("second", StudySession("Python", 15, date(2026, 3, 2)))

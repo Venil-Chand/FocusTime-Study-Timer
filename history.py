@@ -87,7 +87,7 @@ def export_csv(sessions, path):
         writer.writerow(["Date", "Subject", "Minutes"])
         for session in rows:
             subject = session.subject
-            if subject[0] in "=+-@\t\r":
+            if subject[0] in "\t\r\n" or subject.lstrip().startswith(("=", "+", "-", "@")):
                 subject = "'" + subject
             writer.writerow([session.completed_on.isoformat(), subject, session.minutes])
 

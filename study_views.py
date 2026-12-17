@@ -137,7 +137,7 @@ class HistoryView:
 
     PAGE_SIZE = 50
 
-    def __init__(self, content, refresh_history, remove_session, export_sessions):
+    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report):
         self.sessions = []
         self.has_error = False
         self.remove_session = remove_session
@@ -161,6 +161,15 @@ class HistoryView:
         self.export_button = ui.button(actions, "Export CSV", export_sessions, primary=True, width=108)
         self.export_button.pack(side="left", padx=(0, 8))
         ui.button(actions, "Refresh", refresh_history, width=84).pack(side="left")
+        tools = ctk.CTkFrame(overview, fg_color="transparent")
+        tools.grid(row=4, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
+        self.backup_button = ui.button(tools, "Back up history", backup)
+        self.restore_button = ui.button(tools, "Restore history", restore)
+        self.backup_button.pack(side="left")
+
+        self.restore_button.pack(side="left", padx=(8, 0))
+        self.report_button = ui.button(tools, "Weekly report", report)
+        self.report_button.pack(side="left", padx=(8, 0))
         self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
                                 justify="left", wraplength=480)
 

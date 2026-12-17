@@ -109,6 +109,25 @@ def week_totals(sessions, today):
     return this_week, last_week
 
 
+def weekly_report(sessions, today):
+    """Compare the current Monday-to-date period with the previous full week."""
+    current, previous = week_totals(sessions, today)
+    start = today - timedelta(days=today.weekday())
+    days = Counter()
+    count = 0
+    for session in sessions:
+        if start <= session.completed_on <= today:
+            days[session.completed_on] += session.minutes
+            count += 1
+    lines = [f"{start.isoformat()} to {today.isoformat()}",
+             f"Week to date: {format_minutes(current)} ({count} sessions)",
+             f"Previous full week: {format_minutes(previous)}", ""]
+    for offset in range(today.weekday() + 1):
+        day = start + timedelta(days=offset)
+        lines.append(f"{day:%A}: {format_minutes(days[day])}")
+    return "\n".join(lines)
+
+
 def format_minutes(minutes):
     hours, remainder = divmod(minutes, 60)
     return f"{hours}h {remainder:02d}m" if hours else f"{remainder} min"

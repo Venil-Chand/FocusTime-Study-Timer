@@ -36,6 +36,13 @@ class TestFocusTimePlugin(unittest.TestCase):
             runpy.run_path(str(SCRIPT), run_name="__main__")
         return stopped.exception.code, output.getvalue(), errors.getvalue()
 
+    def test_excessive_json_nesting_does_not_return_partial_totals(self):
+        self.store.save("one", StudySession("Python", 20, date.today()))
+        self.store.record_path("bad").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+        code, output, error = self.query("today")
+        self.assertEqual((code, output), (1, ""))
+        self.assertIn("invalid", error)
+
     def test_windows_utf8_marker_is_accepted_by_app_and_plugin(self):
         session = StudySession("Maths", 12, date.today())
         self.store.save("one", session)

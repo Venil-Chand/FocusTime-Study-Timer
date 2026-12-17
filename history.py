@@ -46,7 +46,7 @@ class StudyHistory:
                 sessions.append(StudySession(data["subject"], data["minutes"],
                                              date.fromisoformat(data["completed_on"]),
                                              session_id=path.stem))
-            except (OSError, ValueError, KeyError, TypeError) as error:
+            except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
                 # Name the file, not its contents: the record holds a subject.
                 logger.error("Study record %s could not be read: %s", path.name, describe(error))
                 raise

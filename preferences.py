@@ -40,7 +40,7 @@ class Preferences:
                     raise ValueError("Invalid switch setting")
         except FileNotFoundError:
             return cls(), ""  # Normal on the first run, so nothing to log.
-        except (OSError, ValueError, TypeError, OverflowError) as error:
+        except (OSError, ValueError, TypeError, OverflowError, RecursionError) as error:
             logger.warning("Settings in %s could not be read, so defaults are used: %s",
                            path.name, describe(error))
             return cls(), "Saved settings could not be read. FocusTime is using defaults."

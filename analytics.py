@@ -98,7 +98,7 @@ def week_totals(sessions, today):
     Weeks start on Monday.
     """
     monday = today - timedelta(days=today.weekday())
-    previous_monday = monday - timedelta(days=7)
+    previous_monday = date.fromordinal(max(1, monday.toordinal() - 7))
     this_week = last_week = 0
     for session in sessions:
         day = session.completed_on

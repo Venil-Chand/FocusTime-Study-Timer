@@ -25,6 +25,11 @@ class FakeClock:
 
 
 class TestParseMinutes(unittest.TestCase):
+    def test_duration_errors_do_not_echo_input_or_python_limits(self):
+        with self.assertRaisesRegex(ValueError, "positive whole number"):
+            parse_minutes("\u00b2")
+        self.assertEqual(parse_minutes("\uff12\uff15"), 25)
+
     def test_accepts_positive_whole_numbers_and_numeric_text(self):
         self.assertEqual(parse_minutes(25), 25)
         self.assertEqual(parse_minutes("5"), 5)

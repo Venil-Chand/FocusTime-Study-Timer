@@ -73,6 +73,14 @@ class TestStudyHistory(unittest.TestCase):
 
 
 class TestPreferences(unittest.TestCase):
+    def test_excessively_nested_preferences_fall_back_to_defaults(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "preferences.json"
+            path.write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+            prefs, message = Preferences.load(path)
+            self.assertEqual(prefs, Preferences())
+            self.assertIn("defaults", message)
+
     def test_windows_utf8_marker_preserves_saved_theme(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"

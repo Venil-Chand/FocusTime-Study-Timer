@@ -30,9 +30,12 @@ def parse_minutes(value):
         minutes = value
     elif isinstance(value, str):
         text = value.strip()
-        if not text.isdigit():
+        if not text.isdecimal():
             raise ValueError("Enter a positive whole number of minutes.")
-        minutes = int(text)
+        try:
+            minutes = int(text)
+        except ValueError:
+            raise ValueError("Enter a smaller number of minutes.") from None
     else:
         raise ValueError("Enter a positive whole number of minutes.")
 

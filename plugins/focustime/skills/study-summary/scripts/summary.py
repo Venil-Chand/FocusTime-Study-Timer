@@ -55,7 +55,7 @@ def main():
     try:
         history_dir = Path.home() / ".focustime" / "history"
         result = summarize(history_dir, args.period, date.today(), args.by_subject)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         print("A saved FocusTime session is invalid. The total is unavailable.", file=sys.stderr)
         return 1
     except (OSError, RuntimeError):

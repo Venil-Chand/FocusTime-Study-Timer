@@ -754,7 +754,7 @@ class FocusTimeApp:
         today = date.today()
         try:
             sessions = [] if self.history is None else self.history.load()
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
             logger.error("Study history could not be loaded, so it shows as History "
                          "unavailable: %s", describe(error))
             sessions, has_error = [], True

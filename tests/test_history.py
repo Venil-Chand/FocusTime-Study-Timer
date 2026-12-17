@@ -18,6 +18,15 @@ class TestStudyHistory(unittest.TestCase):
         self.folder = Path(folder.name)
         self.history = StudyHistory(self.folder)
 
+    def test_backup_exports_saved_ids_and_rejects_the_history_folder(self):
+        self.history.save("one", StudySession("Maths", 12, date.today()))
+        with self.assertRaises(ValueError):
+            self.history.backup(self.folder / "one.json")
+        with TemporaryDirectory() as dest:
+            path = Path(dest) / "backup.json"
+            self.assertEqual(self.history.backup(path), 1)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["sessions"][0]["id"], "one")
+
     def test_export_protects_formulas_after_whitespace(self):
         path = self.folder / "report.csv"
         names = ["  =1+1", "\n@SUM(A1)", "  Maths"]

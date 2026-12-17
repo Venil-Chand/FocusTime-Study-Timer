@@ -86,7 +86,7 @@ class FocusTimeApp:
         self.build_dashboard()
         self.analytics = AnalyticsView(self.scroll_page("Analytics"), self.reload_history)
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
-                                        self.remove_session, self.export_history)
+                                        self.remove_session, self.export_history, self.backup_history)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -801,6 +801,24 @@ class FocusTimeApp:
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
+
+    def backup_history(self):
+        if self.history is None or self.pending_sessions:
+            self.history_view.set_message("Save pending sessions before backing up.")
+            return
+        name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".json",
+                                           initialfile=f"FocusTime-{date.today()}.json",
+                                           filetypes=[("History backup", "*.json")])
+        if name:
+            try:
+                path = Path(name)
+                if self.settings_file and path.resolve() == self.settings_file.resolve():
+                    raise ValueError
+                count = self.history.backup(path)
+            except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                self.history_view.set_message("Check history and choose a file outside the app data folder.")
+            else:
+                self.history_view.set_message(f"Backed up {count} sessions.")
 
     def export_history(self):
         name = filedialog.asksaveasfilename(

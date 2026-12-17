@@ -61,6 +61,16 @@ class StudyHistory:
         }
         write_json(self.record_path(session_id), record)
 
+    def backup(self, path):
+        """Export persisted sessions with stable IDs for repeatable imports."""
+        if path.resolve().is_relative_to(self.folder.resolve()):
+            raise ValueError("Choose a location outside the history folder.")
+        sessions = self.load()
+        rows = [{"id": s.session_id, "subject": s.subject, "minutes": s.minutes,
+                 "completed_on": s.completed_on.isoformat()} for s in sessions]
+        write_json(path, {"format": "FocusTime-history-1", "sessions": rows})
+        return len(rows)
+
     def delete(self, session_id):
         """Remove one saved session, for example one recorded by mistake."""
         self.record_path(session_id).unlink()

@@ -8,6 +8,11 @@ from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_first_calendar_week_has_no_previous_week(self):
+        sessions = [StudySession("Maths", 20, date.min)]
+        self.assertEqual(week_totals(sessions, date.min), (20, 0))
+        self.assertEqual(week_totals(sessions, date(1, 1, 8)), (0, 20))
+
     def test_equal_totals_and_casefolded_names_have_a_stable_order(self):
         expected = [("Python", 20), ("python", 20)]
         self.assertEqual(ranked_subjects(dict(reversed(expected))), expected)

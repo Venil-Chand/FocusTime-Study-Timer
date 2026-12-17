@@ -768,6 +768,23 @@ class TestFocusTimeFeatures(AppTestCase):
         total, count = self.app.progress_stats.tiles["total"]
         self.assertEqual((total.cget("text"), count.cget("text")), ("1h 30m", "3 sessions"))
 
+    def test_history_tools_round_trip_and_report_saved_sessions(self):
+        self.history.save("one", StudySession("Maths", 12, date.today()))
+        self.app.show_page("History")
+        view = self.app.history_view
+        path = self.history.folder.parent / "backup.json"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(path)):
+            view.backup_button.invoke()
+        self.history.delete("one")
+        with patch("main.filedialog.askopenfilename", return_value=str(path)), \
+                patch("main.messagebox.askyesno", return_value=True):
+            view.restore_button.invoke()
+            view.restore_button.invoke()
+        self.assertEqual(len(view.entries), 1)
+        with patch("main.messagebox.showinfo") as info:
+            view.report_button.invoke()
+        self.assertIn("Week to date: 12 min", info.call_args.args[1])
+
     def test_history_search_remove_and_export(self):
         today = date.today()
         self.history.save("maths", StudySession("Maths", 30, today))

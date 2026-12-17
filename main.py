@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import customtkinter as ctk
 
-from analytics import AnalyticsView, format_minutes
+from analytics import AnalyticsView, format_minutes, weekly_report
 import diagnostics
 from diagnostics import describe, get_logger
 from history import StudyHistory, StudySession, export_csv, write_json
@@ -87,7 +87,7 @@ class FocusTimeApp:
         self.analytics = AnalyticsView(self.scroll_page("Analytics"), self.reload_history)
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
                                         self.remove_session, self.export_history, self.backup_history,
-                                        self.restore_history)
+                                        self.restore_history, self.show_weekly_report)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -802,6 +802,14 @@ class FocusTimeApp:
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
+
+    def show_weekly_report(self):
+        self.reload_history()
+        if self.history_error:
+            self.history_view.set_message("History unavailable. Check your saved records.")
+            return
+        messagebox.showinfo("Weekly study report", weekly_report(self.sessions, date.today()),
+                            parent=self.root)
 
     def backup_history(self):
         if self.history is None or self.pending_sessions:

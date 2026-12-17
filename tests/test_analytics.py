@@ -3,11 +3,19 @@
 from datetime import date
 import unittest
 
-from analytics import ranked_subjects, period_report, study_streak, study_totals, week_totals
+from analytics import weekly_report, ranked_subjects, period_report, study_streak, study_totals, week_totals
 from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_report_crosses_year_and_ignores_future_sessions(self):
+        report = weekly_report([StudySession("A", 10, date(2025, 12, 28)),
+                                StudySession("B", 30, date(2025, 12, 29)),
+                                StudySession("C", 50, date(2026, 1, 2))], date(2026, 1, 1))
+        self.assertIn("Week to date: 30 min", report)
+        self.assertIn("Previous full week: 10 min", report)
+        self.assertEqual(len(report.splitlines()[4:]), 4)
+
     def test_first_calendar_week_has_no_previous_week(self):
         sessions = [StudySession("Maths", 20, date.min)]
         self.assertEqual(week_totals(sessions, date.min), (20, 0))

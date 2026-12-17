@@ -6,6 +6,12 @@ A beginner-friendly Pomodoro study timer written in Python. You study in focused
 
 FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It keeps your timer settings and study history on your computer.
 
+## History tools
+
+Use **Back up history** to save completed sessions as a JSON file outside the history folder. Keep this file private because it contains subject names and dates. **Restore history** adds missing records, skips exact matches and rejects conflicting IDs. If a write fails, retry with the same file. Restoring requires a filesystem supporting hard links, such as NTFS. Settings are stored separately.
+
+**Weekly report** shows daily minutes from Monday through today and the previous full week's total across all subjects.
+
 ## Windows installation
 
 Download the Windows x64 ZIP from the approved release or the Windows package workflow artifact. Extract the entire ZIP, open the FocusTime folder, and double-click **FocusTime.exe**. Keep the adjacent **_internal** folder with it. Python is included. [Release notes, checksums and troubleshooting](docs/windows-release.md).

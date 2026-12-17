@@ -71,6 +71,43 @@ class StudyHistory:
         write_json(path, {"format": "FocusTime-history-1", "sessions": rows})
         return len(rows)
 
+    def restore(self, path):
+        """Validate the entire backup before creating any missing records."""
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if (not isinstance(data, dict) or data.get("format") != "FocusTime-history-1"
+                or not isinstance(data.get("sessions"), list)):
+            raise ValueError("Invalid history backup")
+        existing = {s.session_id.casefold(): s for s in self.load()}
+        pending = {}
+        seen = set()
+        for row in data["sessions"]:
+            key = row["id"]
+            target = self.record_path(key)
+            if (key.casefold() in seen or len(key) > 200 or not key.isprintable()
+                    or any(c in key for c in '<>"|?*')):
+                raise ValueError("Invalid or duplicate ID")
+            seen.add(key.casefold())
+            session = StudySession(row["subject"], row["minutes"], date.fromisoformat(row["completed_on"]))
+            session.subject.encode("utf-8")
+            previous = existing.get(key.casefold())
+            if previous is None:
+                pending[target] = row
+            elif previous != session or previous.session_id != key:
+                raise ValueError("Conflicting record")
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for target, row in pending.items():
+            # Publish only complete files. A concurrent writer cannot be overwritten.
+            with NamedTemporaryFile("w", dir=self.folder, delete=False, encoding="utf-8") as stream:
+                temporary = Path(stream.name)
+                try:
+                    json.dump({field: row[field] for field in ("subject", "minutes", "completed_on")}, stream)
+                    stream.close()
+                    target.hardlink_to(temporary)
+                finally:
+                    stream.close()
+                    temporary.unlink(missing_ok=True)
+        return len(pending)
+
     def delete(self, session_id):
         """Remove one saved session, for example one recorded by mistake."""
         self.record_path(session_id).unlink()

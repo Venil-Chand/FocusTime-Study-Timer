@@ -27,6 +27,22 @@ class TestStudyHistory(unittest.TestCase):
             self.assertEqual(self.history.backup(path), 1)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["sessions"][0]["id"], "one")
 
+    def test_restore_is_repeatable_and_rejects_conflicts_before_writing(self):
+        with TemporaryDirectory() as folder:
+            backup = Path(folder) / "sessions.json"
+            source = StudyHistory(Path(folder) / "history")
+            source.save("one", StudySession("Maths", 10, date.today()))
+            source.backup(backup)
+            self.assertEqual(self.history.restore(backup), 1)
+            self.assertEqual(self.history.restore(backup), 0)
+            row = json.loads(backup.read_text())["sessions"][0]
+            for bad in (dict(row, id="../escape"), dict(row, minutes=11), dict(row, minutes=False)):
+                backup.write_text(json.dumps({"format": "FocusTime-history-1",
+                                              "sessions": [dict(row, id="new"), bad]}))
+                with self.assertRaises(ValueError):
+                    self.history.restore(backup)
+                self.assertEqual(self.history.load(), source.load())
+
     def test_export_protects_formulas_after_whitespace(self):
         path = self.folder / "report.csv"
         names = ["  =1+1", "\n@SUM(A1)", "  Maths"]

@@ -86,7 +86,8 @@ class FocusTimeApp:
         self.build_dashboard()
         self.analytics = AnalyticsView(self.scroll_page("Analytics"), self.reload_history)
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
-                                        self.remove_session, self.export_history, self.backup_history)
+                                        self.remove_session, self.export_history, self.backup_history,
+                                        self.restore_history)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -819,6 +820,23 @@ class FocusTimeApp:
                 self.history_view.set_message("Check history and choose a file outside the app data folder.")
             else:
                 self.history_view.set_message(f"Backed up {count} sessions.")
+
+    def restore_history(self):
+        name = filedialog.askopenfilename(parent=self.root, filetypes=[("History backup", "*.json")])
+        if not name or self.history is None:
+            return
+        if not messagebox.askyesno("Restore history", "Add missing sessions from this backup?", parent=self.root):
+            return
+        try:
+            count = self.history.restore(Path(name))
+        except (ValueError, TypeError, KeyError, RecursionError):
+            message = "Invalid backup or conflicting session. Check your history and backup."
+        except OSError:
+            message = "Restore interrupted. Check the folder and retry to add remaining sessions."
+        else:
+            message = f"Restored {count} sessions."
+        self.reload_history()
+        self.history_view.set_message(message)
 
     def export_history(self):
         name = filedialog.asksaveasfilename(

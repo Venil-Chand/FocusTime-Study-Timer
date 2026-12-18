@@ -27,6 +27,18 @@ class TestStudyHistory(unittest.TestCase):
             self.assertEqual(self.history.backup(path), 1)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["sessions"][0]["id"], "one")
 
+    def test_restore_rejects_nonportable_names_before_writing(self):
+        row = {"subject": "Math", "minutes": 25, "completed_on": "2026-12-18"}
+        with TemporaryDirectory() as folder:
+            backup = Path(folder) / "sessions.json"
+            for key in ("CON", "lpt1.notes", "a" * 201, chr(0x4e00) * 90):
+                with self.subTest(key=key):
+                    rows = [dict(row, id="valid"), dict(row, id=key)]
+                    backup.write_text(json.dumps({"format": "FocusTime-history-1", "sessions": rows}))
+                    with self.assertRaises(ValueError):
+                        self.history.restore(backup)
+                    self.assertEqual(list(self.folder.iterdir()), [])
+
     def test_restore_is_repeatable_and_rejects_conflicts_before_writing(self):
         with TemporaryDirectory() as folder:
             backup = Path(folder) / "sessions.json"

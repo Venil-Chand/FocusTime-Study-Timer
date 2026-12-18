@@ -5,8 +5,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 import json
+import ntpath
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+if not hasattr(ntpath, "isreserved"):  # Python 3.12
+    from pathlib import PureWindowsPath
 
 from diagnostics import describe, get_logger
 
@@ -83,7 +87,11 @@ class StudyHistory:
         for row in data["sessions"]:
             key = row["id"]
             target = self.record_path(key)
-            if (key.casefold() in seen or len(key) > 200 or not key.isprintable()
+            # Backups must be portable between Windows and UTF-8 filesystems.
+            reserved = (ntpath.isreserved(target.name) if hasattr(ntpath, "isreserved")
+                        else PureWindowsPath(target.name).is_reserved())
+            if (reserved or len(target.name.encode("utf-8")) > 255
+                    or key.casefold() in seen or len(key) > 200 or not key.isprintable()
                     or any(c in key for c in '<>"|?*')):
                 raise ValueError("Invalid or duplicate ID")
             seen.add(key.casefold())

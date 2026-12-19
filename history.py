@@ -33,6 +33,20 @@ class StudySession:
             raise ValueError("Session minutes must be a positive integer.")
 
 
+def _unique_fields(pairs):
+    """Reject ambiguous records without including private fields in errors."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate field in study history")
+        result[key] = value
+    return result
+
+
+def _read_json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_fields)
+
+
 class StudyHistory:
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -46,7 +60,7 @@ class StudyHistory:
         paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
         for path in paths:
             try:
-                data = json.loads(path.read_text(encoding="utf-8-sig"))
+                data = _read_json(path)
                 sessions.append(StudySession(data["subject"], data["minutes"],
                                              date.fromisoformat(data["completed_on"]),
                                              session_id=path.stem))
@@ -77,7 +91,7 @@ class StudyHistory:
 
     def restore(self, path):
         """Validate the entire backup before creating any missing records."""
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        data = _read_json(path)
         if (not isinstance(data, dict) or data.get("format") != "FocusTime-history-1"
                 or not isinstance(data.get("sessions"), list)):
             raise ValueError("Invalid history backup")

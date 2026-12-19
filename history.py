@@ -47,6 +47,12 @@ def _read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_fields)
 
 
+def _read_session(path):
+    data = _read_json(path)
+    return StudySession(data["subject"], data["minutes"],
+                        date.fromisoformat(data["completed_on"]), session_id=path.stem)
+
+
 class StudyHistory:
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -60,10 +66,7 @@ class StudyHistory:
         paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
         for path in paths:
             try:
-                data = _read_json(path)
-                sessions.append(StudySession(data["subject"], data["minutes"],
-                                             date.fromisoformat(data["completed_on"]),
-                                             session_id=path.stem))
+                sessions.append(_read_session(path))
             except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
                 # Name the file, not its contents: the record holds a subject.
                 logger.error("Study record %s could not be read: %s", path.name, describe(error))
@@ -130,9 +133,12 @@ class StudyHistory:
                     temporary.unlink(missing_ok=True)
         return len(pending)
 
-    def delete(self, session_id):
+    def delete(self, session_id, *, expected=None):
         """Remove one saved session, for example one recorded by mistake."""
-        self.record_path(session_id).unlink()
+        path = self.record_path(session_id)
+        if expected is not None and _read_session(path) != expected:
+            raise ValueError("Session changed since it was displayed")
+        path.unlink()
 
     def record_path(self, session_id):
         # Only a plain file name is accepted, so a record id can never point

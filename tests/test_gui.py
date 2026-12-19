@@ -796,6 +796,18 @@ class TestFocusTimeFeatures(AppTestCase):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
 
+    def test_remove_preserves_a_changed_session_and_refreshes_history(self):
+        today = date.today()
+        self.history.save("one", StudySession("Maths", 10, today))
+        self.app.reload_history()
+        old = self.app.sessions[0]
+        updated = StudySession("Python", 30, today)
+        self.history.save("one", updated)
+        with patch("main.messagebox.askyesno", return_value=True):
+            self.app.remove_session(old)
+        self.assertEqual(self.history.load(), [updated])
+        self.assertEqual(self.app.sessions, [updated])
+
     def test_history_search_remove_and_export(self):
         today = date.today()
         self.history.save("maths", StudySession("Maths", 30, today))

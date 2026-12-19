@@ -793,8 +793,8 @@ class FocusTimeApp:
         if not messagebox.askyesno("Remove session", question, parent=self.root):
             return
         try:
-            self.history.delete(session.session_id)
-        except (OSError, ValueError) as error:
+            self.history.delete(session.session_id, expected=session)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
             logger.error("Study record %s could not be removed: %s", session.session_id,
                          describe(error))
             message = "The session could not be removed."

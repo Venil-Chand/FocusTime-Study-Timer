@@ -785,6 +785,29 @@ class TestFocusTimeFeatures(AppTestCase):
             view.report_button.invoke()
         self.assertIn("Week to date: 12 min", info.call_args.args[1])
 
+    def test_export_cannot_replace_preferences_or_session_records(self):
+        self.history.save("one", StudySession("Python", 20, date.today()))
+        self.settings_file.write_text("{}")
+        inside = self.history.folder / "saved.csv"
+        inside.write_text("keep")
+        for target in (self.settings_file, self.history.record_path("one"), inside):
+            original = target.read_bytes()
+            with self.subTest(target=target), patch("main.filedialog.asksaveasfilename", return_value=str(target)):
+                self.app.export_history()
+                self.assertEqual(target.read_bytes(), original)
+
+    def test_remove_preserves_a_changed_session_and_refreshes_history(self):
+        today = date.today()
+        self.history.save("one", StudySession("Maths", 10, today))
+        self.app.reload_history()
+        old = self.app.sessions[0]
+        updated = StudySession("Python", 30, today)
+        self.history.save("one", updated)
+        with patch("main.messagebox.askyesno", return_value=True):
+            self.app.remove_session(old)
+        self.assertEqual(self.history.load(), [updated])
+        self.assertEqual(self.app.sessions, [updated])
+
     def test_history_search_remove_and_export(self):
         today = date.today()
         self.history.save("maths", StudySession("Maths", 30, today))

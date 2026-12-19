@@ -793,8 +793,8 @@ class FocusTimeApp:
         if not messagebox.askyesno("Remove session", question, parent=self.root):
             return
         try:
-            self.history.delete(session.session_id)
-        except (OSError, ValueError) as error:
+            self.history.delete(session.session_id, expected=session)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
             logger.error("Study record %s could not be removed: %s", session.session_id,
                          describe(error))
             message = "The session could not be removed."
@@ -856,6 +856,11 @@ class FocusTimeApp:
             return
         path = Path(name)
         try:
+            if (path.suffix.lower() != ".csv"
+                    or (self.settings_file and path.resolve() == self.settings_file.resolve())
+                    or (self.history and path.resolve().is_relative_to(self.history.folder.resolve()))):
+                self.history_view.set_message("Choose a .csv file outside the history folder.")
+                return
             export_csv(self.sessions, path)
         except OSError as error:
             logger.error("History export to %s failed: %s", path.name, describe(error))

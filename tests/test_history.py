@@ -39,6 +39,19 @@ class TestStudyHistory(unittest.TestCase):
                         self.history.restore(backup)
                     self.assertEqual(list(self.folder.iterdir()), [])
 
+    def test_duplicate_json_fields_cannot_silently_change_minutes(self):
+        record = ('{"subject":"Maths","minutes":20,"minutes":30,'
+                  '"completed_on":"2026-12-19","id":"one"}')
+        with TemporaryDirectory() as folder:
+            backup = Path(folder) / "backup.json"
+            backup.write_text('{"format":"FocusTime-history-1","sessions":[' + record + ']}')
+            with self.assertRaises(ValueError):
+                self.history.restore(backup)
+            self.assertEqual(self.history.load(), [])
+        self.history.record_path("one").write_text(record)
+        with self.assertRaises(ValueError):
+            self.history.load()
+
     def test_restore_is_repeatable_and_rejects_conflicts_before_writing(self):
         with TemporaryDirectory() as folder:
             backup = Path(folder) / "sessions.json"

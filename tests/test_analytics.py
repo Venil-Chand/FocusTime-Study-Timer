@@ -8,6 +8,21 @@ from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_weekly_report_counts_active_days_and_excludes_other_weeks(self):
+        sessions = [StudySession("Maths", 10, date(2026, 12, 14)),
+                    StudySession("English", 15, date(2026, 12, 14)),
+                    StudySession("Science", 35, date(2026, 12, 16)),
+                    StudySession("Other", 50, date(2026, 12, 13)),
+                    StudySession("Future", 60, date(2026, 12, 17))]
+        report = weekly_report(iter(sessions), date(2026, 12, 16))
+        self.assertIn("1h 00m (3 sessions)", report)
+        self.assertIn("Active days: 2 of 3 | Average per active day: 30 min", report)
+        self.assertIn("Previous full week: 50 min", report)
+
+    def test_empty_week_has_no_active_day_average(self):
+        report = weekly_report([], date.min)
+        self.assertIn("Active days: 0 of 1 | Average per active day: N/A", report)
+
     def test_report_crosses_year_and_ignores_future_sessions(self):
         report = weekly_report([StudySession("A", 10, date(2025, 12, 28)),
                                 StudySession("B", 30, date(2025, 12, 29)),

@@ -111,17 +111,25 @@ def week_totals(sessions, today):
 
 def weekly_report(sessions, today):
     """Compare the current Monday-to-date period with the previous full week."""
-    current, previous = week_totals(sessions, today)
+    # Keep only the report window so a single-use iterable works for both passes.
     start = today - timedelta(days=today.weekday())
+    previous_start = date.fromordinal(max(1, start.toordinal() - 7))
+    recent = [session for session in sessions
+              if previous_start <= session.completed_on <= today]
+    current, previous = week_totals(recent, today)
     days = Counter()
     count = 0
-    for session in sessions:
+    for session in recent:
         if start <= session.completed_on <= today:
             days[session.completed_on] += session.minutes
             count += 1
+    active = len(days)
+    average = format_minutes((current + active // 2) // active) if active else "N/A"
+    unit = "session" if count == 1 else "sessions"
     lines = [f"{start.isoformat()} to {today.isoformat()}",
-             f"Week to date: {format_minutes(current)} ({count} sessions)",
-             f"Previous full week: {format_minutes(previous)}", ""]
+             f"Week to date: {format_minutes(current)} ({count} {unit})",
+             f"Previous full week: {format_minutes(previous)}",
+             f"Active days: {active} of {today.weekday() + 1} | Average per active day: {average}"]
     for offset in range(today.weekday() + 1):
         day = start + timedelta(days=offset)
         lines.append(f"{day:%A}: {format_minutes(days[day])}")

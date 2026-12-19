@@ -10,7 +10,7 @@ FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It kee
 
 Use **Back up history** to save completed sessions as a JSON file outside the history folder. Keep this file private because it contains subject names and dates. **Restore history** adds missing records, skips exact matches and rejects conflicting IDs. Records and backups with duplicate JSON fields are rejected to avoid silently changing a session. If a write fails, retry with the same file. Restoring requires a filesystem supporting hard links, such as NTFS. Settings are stored separately.
 
-**Weekly report** shows daily minutes from Monday through today and the previous full week's total across all subjects.
+**Weekly report** shows daily minutes from Monday through today, active days, average minutes per active day (rounded to whole minutes) and the previous full week's total across all subjects.
 
 ## Windows installation
 

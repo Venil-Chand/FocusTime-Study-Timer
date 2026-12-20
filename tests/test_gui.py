@@ -809,6 +809,22 @@ class TestFocusTimeFeatures(AppTestCase):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
 
+    def test_undo_removal_preserves_id_and_never_replaces_a_record(self):
+        original = StudySession("Maths", 30, date.today())
+        self.history.save("one", original)
+        self.app.reload_history()
+        with patch("main.messagebox.askyesno", return_value=True):
+            self.app.remove_session(self.app.sessions[0])
+        other = StudySession("Art", 5, date.today())
+        self.history.save("one", other)
+        self.app.history_view.undo_button.invoke()
+        self.assertEqual(self.history.load(), [other])
+        self.history.delete("one")
+        self.app.history_view.undo_button.invoke()
+        self.app.undo_remove()
+        self.assertEqual(self.app.sessions, [original])
+        self.assertEqual(self.app.sessions[0].session_id, "one")
+
     def test_remove_preserves_a_changed_session_and_refreshes_history(self):
         today = date.today()
         self.history.save("one", StudySession("Maths", 10, today))

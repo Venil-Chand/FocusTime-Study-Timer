@@ -768,6 +768,25 @@ class TestFocusTimeFeatures(AppTestCase):
         total, count = self.app.progress_stats.tiles["total"]
         self.assertEqual((total.cget("text"), count.cget("text")), ("1h 30m", "3 sessions"))
 
+    def test_month_report_reads_latest_sessions(self):
+        self.history.save("one", StudySession("Art", 25, date.today()))
+        with patch("main.messagebox.showinfo") as info:
+            self.app.history_view.monthly_button.invoke()
+        self.assertIn("Art: 25 min", info.call_args.args[1])
+
+    def test_restore_preview_can_cancel_before_writing(self):
+        path = self.settings_file.parent / "backup.json"
+        for key in ("one", "two"):
+            self.history.save(key, StudySession("Art", 10, date.today()))
+        self.history.backup(path)
+        self.history.delete("two")
+        with patch("main.filedialog.askopenfilename", return_value=str(path)), \
+                patch("main.messagebox.askyesno", return_value=False) as confirm:
+            self.app.restore_history()
+        self.assertIn("New sessions: 1", confirm.call_args.args[1])
+        self.assertIn("Already saved: 1", confirm.call_args.args[1])
+        self.assertFalse(self.history.record_path("two").exists())
+
     def test_history_tools_round_trip_and_report_saved_sessions(self):
         self.history.save("one", StudySession("Maths", 12, date.today()))
         self.app.show_page("History")
@@ -795,6 +814,22 @@ class TestFocusTimeFeatures(AppTestCase):
             with self.subTest(target=target), patch("main.filedialog.asksaveasfilename", return_value=str(target)):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
+
+    def test_undo_removal_preserves_id_and_never_replaces_a_record(self):
+        original = StudySession("Maths", 30, date.today())
+        self.history.save("one", original)
+        self.app.reload_history()
+        with patch("main.messagebox.askyesno", return_value=True):
+            self.app.remove_session(self.app.sessions[0])
+        other = StudySession("Art", 5, date.today())
+        self.history.save("one", other)
+        self.app.history_view.undo_button.invoke()
+        self.assertEqual(self.history.load(), [other])
+        self.history.delete("one")
+        self.app.history_view.undo_button.invoke()
+        self.app.undo_remove()
+        self.assertEqual(self.app.sessions, [original])
+        self.assertEqual(self.app.sessions[0].session_id, "one")
 
     def test_remove_preserves_a_changed_session_and_refreshes_history(self):
         today = date.today()

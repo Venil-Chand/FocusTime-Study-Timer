@@ -92,7 +92,7 @@ class StudyHistory:
         write_json(path, {"format": "FocusTime-history-1", "sessions": rows})
         return len(rows)
 
-    def restore(self, path):
+    def restore(self, path, *, confirm=None):
         """Validate the entire backup before creating any missing records."""
         data = _read_json(path)
         if (not isinstance(data, dict) or data.get("format") != "FocusTime-history-1"
@@ -119,19 +119,31 @@ class StudyHistory:
                 pending[target] = row
             elif previous != session or previous.session_id != key:
                 raise ValueError("Conflicting record")
+        if confirm is not None and not confirm(len(pending), len(seen) - len(pending)):
+            return None
         self.folder.mkdir(parents=True, exist_ok=True)
         for target, row in pending.items():
-            # Publish only complete files. A concurrent writer cannot be overwritten.
-            with NamedTemporaryFile("w", dir=self.folder, delete=False, encoding="utf-8") as stream:
-                temporary = Path(stream.name)
-                try:
-                    json.dump({field: row[field] for field in ("subject", "minutes", "completed_on")}, stream)
-                    stream.close()
-                    target.hardlink_to(temporary)
-                finally:
-                    stream.close()
-                    temporary.unlink(missing_ok=True)
+            self._publish(target, row)
         return len(pending)
+
+    def recover(self, session):
+        """Restore the last removal without overwriting another record."""
+        target = self.record_path(session.session_id)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self._publish(target, {"subject": session.subject, "minutes": session.minutes,
+                               "completed_on": session.completed_on.isoformat()})
+
+    def _publish(self, target, row):
+        # Publish only complete files. A concurrent writer cannot be overwritten.
+        with NamedTemporaryFile("w", dir=self.folder, delete=False, encoding="utf-8") as stream:
+            temporary = Path(stream.name)
+            try:
+                json.dump({field: row[field] for field in ("subject", "minutes", "completed_on")}, stream)
+                stream.close()
+                target.hardlink_to(temporary)
+            finally:
+                stream.close()
+                temporary.unlink(missing_ok=True)
 
     def delete(self, session_id, *, expected=None):
         """Remove one saved session, for example one recorded by mistake."""

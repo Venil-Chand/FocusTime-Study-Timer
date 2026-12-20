@@ -768,6 +768,12 @@ class TestFocusTimeFeatures(AppTestCase):
         total, count = self.app.progress_stats.tiles["total"]
         self.assertEqual((total.cget("text"), count.cget("text")), ("1h 30m", "3 sessions"))
 
+    def test_month_report_reads_latest_sessions(self):
+        self.history.save("one", StudySession("Art", 25, date.today()))
+        with patch("main.messagebox.showinfo") as info:
+            self.app.history_view.monthly_button.invoke()
+        self.assertIn("Art: 25 min", info.call_args.args[1])
+
     def test_restore_preview_can_cancel_before_writing(self):
         path = self.settings_file.parent / "backup.json"
         for key in ("one", "two"):

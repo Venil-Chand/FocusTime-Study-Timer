@@ -109,6 +109,28 @@ def week_totals(sessions, today):
     return this_week, last_week
 
 
+def monthly_report(sessions, today):
+    """Summarize the current month through today, excluding future records."""
+    start = today.replace(day=1)
+    days, subjects = Counter(), Counter()
+    count = 0
+    for session in sessions:
+        if start <= session.completed_on <= today:
+            days[session.completed_on] += session.minutes
+            subjects[session.subject] += session.minutes
+            count += 1
+    lines = [f"{start.isoformat()} to {today.isoformat()}",
+             f"Month to date: {format_minutes(sum(days.values()))}",
+             f"Sessions: {count} | Active days: {len(days)} of {today.day}"]
+    if days:
+        best = min(days, key=lambda day: (-days[day], day))
+        lines.extend([f"Best day: {best.isoformat()} ({format_minutes(days[best])})",
+                      "", "Top subjects"])
+        for subject, minutes in ranked_subjects(subjects)[:3]:
+            lines.append(f"{subject}: {format_minutes(minutes)}")
+    return "\n".join(lines)
+
+
 def weekly_report(sessions, today):
     """Compare the current Monday-to-date period with the previous full week."""
     # Keep only the report window so a single-use iterable works for both passes.

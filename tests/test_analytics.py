@@ -3,11 +3,24 @@
 from datetime import date
 import unittest
 
-from analytics import weekly_report, ranked_subjects, period_report, study_streak, study_totals, week_totals
+from analytics import monthly_report, weekly_report, ranked_subjects, period_report, study_streak, study_totals, week_totals
 from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_month_report_leap_day_and_ties(self):
+        today = date(2024, 2, 29)
+        rows = [StudySession("Art", 20, today), StudySession("Art", 10, today),
+                StudySession("Biology", 30, date(2024, 2, 1)),
+                StudySession("Other", 100, date(2024, 1, 31)),
+                StudySession("Future", 100, date(2024, 3, 1))]
+        text = monthly_report(rows, today)
+        self.assertIn("Month to date: 1h 00m", text)
+        self.assertIn("Sessions: 3 | Active days: 2 of 29", text)
+        self.assertIn("Best day: 2024-02-01", text)
+        self.assertLess(text.index("Art"), text.index("Biology"))
+        self.assertNotIn("Best day", monthly_report([], today))
+
     def test_weekly_report_counts_active_days_and_excludes_other_weeks(self):
         sessions = [StudySession("Maths", 10, date(2026, 12, 14)),
                     StudySession("English", 15, date(2026, 12, 14)),

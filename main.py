@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import customtkinter as ctk
 
-from analytics import AnalyticsView, format_minutes, weekly_report
+from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report
 import diagnostics
 from diagnostics import describe, get_logger
 from history import StudyHistory, StudySession, export_csv, write_json
@@ -88,7 +88,8 @@ class FocusTimeApp:
         self.analytics = AnalyticsView(self.scroll_page("Analytics"), self.reload_history)
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
                                         self.remove_session, self.export_history, self.backup_history,
-                                        self.restore_history, self.show_weekly_report, self.undo_remove)
+                                        self.restore_history, self.show_weekly_report, self.undo_remove,
+                                        self.show_monthly_report)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -801,7 +802,7 @@ class FocusTimeApp:
             message = "The session could not be removed."
         else:
             self.last_removed = session
-            self.history_view.undo_button.grid(row=5, column=0, sticky="w", padx=18, pady=(0, 12))
+            self.history_view.undo_button.grid(row=6, column=0, sticky="w", padx=18, pady=(0, 12))
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
@@ -823,11 +824,17 @@ class FocusTimeApp:
         self.history_view.set_message(message)
 
     def show_weekly_report(self):
+        self._show_report("Weekly study report", weekly_report)
+
+    def show_monthly_report(self):
+        self._show_report("Monthly study report", monthly_report)
+
+    def _show_report(self, title, report):
         self.reload_history()
         if self.history_error:
             self.history_view.set_message("History unavailable. Check your saved records.")
             return
-        messagebox.showinfo("Weekly study report", weekly_report(self.sessions, date.today()),
+        messagebox.showinfo(title, report(self.sessions, date.today()),
                             parent=self.root)
 
     def backup_history(self):

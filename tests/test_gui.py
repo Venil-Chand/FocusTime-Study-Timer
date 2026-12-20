@@ -768,6 +768,19 @@ class TestFocusTimeFeatures(AppTestCase):
         total, count = self.app.progress_stats.tiles["total"]
         self.assertEqual((total.cget("text"), count.cget("text")), ("1h 30m", "3 sessions"))
 
+    def test_restore_preview_can_cancel_before_writing(self):
+        path = self.settings_file.parent / "backup.json"
+        for key in ("one", "two"):
+            self.history.save(key, StudySession("Art", 10, date.today()))
+        self.history.backup(path)
+        self.history.delete("two")
+        with patch("main.filedialog.askopenfilename", return_value=str(path)), \
+                patch("main.messagebox.askyesno", return_value=False) as confirm:
+            self.app.restore_history()
+        self.assertIn("New sessions: 1", confirm.call_args.args[1])
+        self.assertIn("Already saved: 1", confirm.call_args.args[1])
+        self.assertFalse(self.history.record_path("two").exists())
+
     def test_history_tools_round_trip_and_report_saved_sessions(self):
         self.history.save("one", StudySession("Maths", 12, date.today()))
         self.app.show_page("History")

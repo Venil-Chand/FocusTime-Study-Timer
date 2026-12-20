@@ -833,10 +833,15 @@ class FocusTimeApp:
         name = filedialog.askopenfilename(parent=self.root, filetypes=[("History backup", "*.json")])
         if not name or self.history is None:
             return
-        if not messagebox.askyesno("Restore history", "Add missing sessions from this backup?", parent=self.root):
-            return
+
+        def confirm(missing, existing):
+            preview = f"New sessions: {missing}\nAlready saved: {existing}\n\nAdd the new sessions?"
+            return messagebox.askyesno("Restore history", preview, parent=self.root)
+
         try:
-            count = self.history.restore(Path(name))
+            count = self.history.restore(Path(name), confirm=confirm)
+            if count is None:
+                return
         except (ValueError, TypeError, KeyError, RecursionError):
             message = "Invalid backup or conflicting session. Check your history and backup."
         except OSError:

@@ -137,7 +137,7 @@ class HistoryView:
 
     PAGE_SIZE = 50
 
-    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly):
+    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month):
         self.sessions = []
         self.has_error = False
         self.remove_session = remove_session
@@ -171,9 +171,17 @@ class HistoryView:
         reports = ctk.CTkFrame(overview, fg_color="transparent")
         reports.grid(row=5, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         self.report_button = ui.button(reports, "Weekly report", report)
-        self.monthly_button = ui.button(reports, "Monthly report", monthly)
+        self.weekly_options = {"All subjects": None}
+        self.weekly_subject = ui.dropdown(reports, list(self.weekly_options), lambda _: None,
+                                          width=180, dynamic_resizing=False)
+        monthly_tools = ctk.CTkFrame(overview, fg_color="transparent")
+        monthly_tools.grid(row=6, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
+        self.monthly_button = ui.button(monthly_tools, "Monthly report", monthly)
         self.report_button.pack(side="left")
-        self.monthly_button.pack(side="left", padx=(8, 0))
+        self.weekly_subject.pack(side="left", padx=(8, 0))
+        self.monthly_button.pack(side="left")
+        self.export_month_button = ui.button(monthly_tools, "Save monthly report", export_month)
+        self.export_month_button.pack(side="left", padx=(8, 0))
         self.undo_button = ui.button(overview, "Undo removal", undo)
         self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
                                 justify="left", wraplength=480)
@@ -208,6 +216,11 @@ class HistoryView:
                              format_minutes(sum(session.minutes for session in sessions)))
         self.count.configure(text="" if has_error else
                              f"{plural(len(sessions), 'completed session')} across all subjects")
+        selected = self.weekly_subject.get()
+        names = sorted({s.subject for s in sessions}, key=lambda name: (name.casefold(), name))
+        self.weekly_options = {"All subjects": None, **{f"Subject: {name}": name for name in names}}
+        self.weekly_subject.configure(values=list(self.weekly_options))
+        self.weekly_subject.set(selected if selected in self.weekly_options else "All subjects")
         can_export = bool(sessions) and not has_error
         self.export_button.configure(state="normal" if can_export else "disabled",
                                      fg_color=ui.ACCENT if can_export else ui.FIELD)

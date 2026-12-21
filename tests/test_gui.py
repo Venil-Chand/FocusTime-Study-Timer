@@ -768,6 +768,31 @@ class TestFocusTimeFeatures(AppTestCase):
         total, count = self.app.progress_stats.tiles["total"]
         self.assertEqual((total.cget("text"), count.cget("text")), ("1h 30m", "3 sessions"))
 
+    def test_weekly_subject_filter_is_independent_of_analytics(self):
+        for name, minutes in (("Art", 15), ("Art history", 30)):
+            self.history.save(name, StudySession(name, minutes, date.today()))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.weekly_subject.set("Subject: Art")
+        with patch("main.messagebox.showinfo") as info:
+            view.report_button.invoke()
+        self.assertIn("Art", info.call_args.args[0])
+        self.assertIn("Week to date: 15 min", info.call_args.args[1])
+        self.assertEqual(self.app.analytics.filter.get(), "All Subjects")
+
+    def test_monthly_export_matches_dialog_and_protects_history(self):
+        self.history.save("one", StudySession("Fran\u00e7ais", 20, date.today()))
+        view = self.app.history_view
+        with patch("main.messagebox.showinfo") as info:
+            view.monthly_button.invoke()
+        path = self.settings_file.parent / "month.txt"
+        blocked = self.history.folder / "month.txt"
+        with patch("main.filedialog.asksaveasfilename", side_effect=[str(path), str(blocked), ""]):
+            for _ in range(3):
+                view.export_month_button.invoke()
+        self.assertEqual(path.read_text(encoding="utf-8").strip(), info.call_args.args[1])
+        self.assertFalse(blocked.exists())
+
     def test_month_report_reads_latest_sessions(self):
         self.history.save("one", StudySession("Art", 25, date.today()))
         with patch("main.messagebox.showinfo") as info:
@@ -814,6 +839,19 @@ class TestFocusTimeFeatures(AppTestCase):
             with self.subTest(target=target), patch("main.filedialog.asksaveasfilename", return_value=str(target)):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
+
+    def test_undo_multiple_removals_in_reverse_order(self):
+        for key in ("first", "second"):
+            self.history.save(key, StudySession(key, 15, date.today()))
+        self.app.reload_history()
+        with patch("main.messagebox.askyesno", return_value=True):
+            for key in ("first", "second"):
+                self.app.remove_session(next(s for s in self.app.sessions if s.session_id == key))
+        self.app.undo_remove()
+        self.assertEqual([s.session_id for s in self.app.sessions], ["second"])
+        self.app.undo_remove()
+        self.assertEqual({s.session_id for s in self.app.sessions}, {"first", "second"})
+        self.assertFalse(self.app.removals)
 
     def test_undo_removal_preserves_id_and_never_replaces_a_record(self):
         original = StudySession("Maths", 30, date.today())

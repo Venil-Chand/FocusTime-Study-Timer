@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
+from collections import deque
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from uuid import uuid4
@@ -12,7 +13,7 @@ import customtkinter as ctk
 from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report
 import diagnostics
 from diagnostics import describe, get_logger
-from history import StudyHistory, StudySession, export_csv, write_json
+from history import StudyHistory, StudySession, atomic_text_writer, export_csv, write_json
 from pomodoro import PomodoroCycle, parse_minutes
 from preferences import Preferences
 from study_views import DailyGoalCard, HistoryView, ProgressStats, RecentSubjects
@@ -62,7 +63,7 @@ class FocusTimeApp:
         self.feedback = ""
         self.last_phase = self.cycle.phase
         self.pending_sessions = {}
-        self.last_removed = None
+        self.removals = deque(maxlen=10)
         self.sessions = []
         self.history_error = False
         self.loaded_on = None
@@ -89,7 +90,7 @@ class FocusTimeApp:
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
                                         self.remove_session, self.export_history, self.backup_history,
                                         self.restore_history, self.show_weekly_report, self.undo_remove,
-                                        self.show_monthly_report)
+                                        self.show_monthly_report, self.export_monthly_report)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -791,7 +792,7 @@ class FocusTimeApp:
     def remove_session(self, session):
         when = f"{session.completed_on:%d %b %Y}"
         question = (f"Remove {format_minutes(session.minutes)} of {session.subject} "
-                    f"from {when}?\n\nYou can undo the latest removal until you close FocusTime.")
+                    f"from {when}?\n\nYou can undo the last 10 removals until you close FocusTime.")
         if not messagebox.askyesno("Remove session", question, parent=self.root):
             return
         try:
@@ -801,41 +802,71 @@ class FocusTimeApp:
                          describe(error))
             message = "The session could not be removed."
         else:
-            self.last_removed = session
-            self.history_view.undo_button.grid(row=6, column=0, sticky="w", padx=18, pady=(0, 12))
+            self.removals.append(session)
+            self.history_view.undo_button.grid(row=7, column=0, sticky="w", padx=18, pady=(0, 12))
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
 
     def undo_remove(self):
-        if self.last_removed is None:
+        if not self.removals:
             return
         try:
-            self.history.recover(self.last_removed)
+            self.history.recover(self.removals[-1])
         except FileExistsError:
             message = "A record already exists. Nothing was overwritten."
         except (OSError, ValueError):
             message = "Could not undo removal. Check the history folder and retry."
         else:
-            self.last_removed = None
-            self.history_view.undo_button.grid_remove()
+            self.removals.pop()
+            if not self.removals:
+                self.history_view.undo_button.grid_remove()
             message = "Session restored."
         self.reload_history()
         self.history_view.set_message(message)
 
     def show_weekly_report(self):
-        self._show_report("Weekly study report", weekly_report)
+        view = self.history_view
+        subject = view.weekly_options[view.weekly_subject.get()]
+        self._show_report("Weekly study report", weekly_report, subject)
 
-    def show_monthly_report(self):
-        self._show_report("Monthly study report", monthly_report)
-
-    def _show_report(self, title, report):
+    def export_monthly_report(self):
+        name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".txt",
+                                           initialfile=f"FocusTime-{date.today():%Y-%m}.txt",
+                                           filetypes=[("Text report", "*.txt")])
+        if not name:
+            return
         self.reload_history()
         if self.history_error:
             self.history_view.set_message("History unavailable. Check your saved records.")
             return
-        messagebox.showinfo(title, report(self.sessions, date.today()),
-                            parent=self.root)
+        path = Path(name)
+        try:
+            if (path.suffix.lower() != ".txt"
+                    or (self.history and path.resolve().is_relative_to(self.history.folder.resolve()))
+                    or (self.settings_file and path.resolve() == self.settings_file.resolve())):
+                self.history_view.set_message("Choose a .txt file outside the history folder.")
+                return
+            with atomic_text_writer(path) as stream:
+                stream.write(monthly_report(self.sessions, date.today()) + "\n")
+        except (OSError, ValueError):
+            self.history_view.set_message("The monthly report could not be saved.")
+        else:
+            self.history_view.set_message(f"Saved monthly report to {path.name}.")
+
+    def show_monthly_report(self):
+        self._show_report("Monthly study report", monthly_report)
+
+    def _show_report(self, title, report, subject=None):
+        self.reload_history()
+        if self.history_error:
+            self.history_view.set_message("History unavailable. Check your saved records.")
+            return
+        rows = self.sessions
+        if subject is not None:
+            rows = [s for s in rows if s.subject == subject]
+            title = f"{title} - {subject}"
+        messagebox.showinfo(title, report(rows, date.today()), parent=self.root)
 
     def backup_history(self):
         if self.history is None or self.pending_sessions:

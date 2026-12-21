@@ -780,6 +780,19 @@ class TestFocusTimeFeatures(AppTestCase):
         self.assertIn("Week to date: 15 min", info.call_args.args[1])
         self.assertEqual(self.app.analytics.filter.get(), "All Subjects")
 
+    def test_monthly_export_matches_dialog_and_protects_history(self):
+        self.history.save("one", StudySession("Fran\u00e7ais", 20, date.today()))
+        view = self.app.history_view
+        with patch("main.messagebox.showinfo") as info:
+            view.monthly_button.invoke()
+        path = self.settings_file.parent / "month.txt"
+        blocked = self.history.folder / "month.txt"
+        with patch("main.filedialog.asksaveasfilename", side_effect=[str(path), str(blocked), ""]):
+            for _ in range(3):
+                view.export_month_button.invoke()
+        self.assertEqual(path.read_text(encoding="utf-8").strip(), info.call_args.args[1])
+        self.assertFalse(blocked.exists())
+
     def test_month_report_reads_latest_sessions(self):
         self.history.save("one", StudySession("Art", 25, date.today()))
         with patch("main.messagebox.showinfo") as info:

@@ -137,7 +137,7 @@ class HistoryView:
 
     PAGE_SIZE = 50
 
-    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly):
+    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month):
         self.sessions = []
         self.has_error = False
         self.remove_session = remove_session
@@ -180,6 +180,8 @@ class HistoryView:
         self.report_button.pack(side="left")
         self.weekly_subject.pack(side="left", padx=(8, 0))
         self.monthly_button.pack(side="left")
+        self.export_month_button = ui.button(monthly_tools, "Save monthly report", export_month)
+        self.export_month_button.pack(side="left", padx=(8, 0))
         self.undo_button = ui.button(overview, "Undo removal", undo)
         self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
                                 justify="left", wraplength=480)

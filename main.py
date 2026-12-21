@@ -13,7 +13,7 @@ import customtkinter as ctk
 from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report
 import diagnostics
 from diagnostics import describe, get_logger
-from history import StudyHistory, StudySession, export_csv, write_json
+from history import StudyHistory, StudySession, atomic_text_writer, export_csv, write_json
 from pomodoro import PomodoroCycle, parse_minutes
 from preferences import Preferences
 from study_views import DailyGoalCard, HistoryView, ProgressStats, RecentSubjects
@@ -90,7 +90,7 @@ class FocusTimeApp:
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
                                         self.remove_session, self.export_history, self.backup_history,
                                         self.restore_history, self.show_weekly_report, self.undo_remove,
-                                        self.show_monthly_report)
+                                        self.show_monthly_report, self.export_monthly_report)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -829,6 +829,30 @@ class FocusTimeApp:
         view = self.history_view
         subject = view.weekly_options[view.weekly_subject.get()]
         self._show_report("Weekly study report", weekly_report, subject)
+
+    def export_monthly_report(self):
+        name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".txt",
+                                           initialfile=f"FocusTime-{date.today():%Y-%m}.txt",
+                                           filetypes=[("Text report", "*.txt")])
+        if not name:
+            return
+        self.reload_history()
+        if self.history_error:
+            self.history_view.set_message("History unavailable. Check your saved records.")
+            return
+        path = Path(name)
+        try:
+            if (path.suffix.lower() != ".txt"
+                    or (self.history and path.resolve().is_relative_to(self.history.folder.resolve()))
+                    or (self.settings_file and path.resolve() == self.settings_file.resolve())):
+                self.history_view.set_message("Choose a .txt file outside the history folder.")
+                return
+            with atomic_text_writer(path) as stream:
+                stream.write(monthly_report(self.sessions, date.today()) + "\n")
+        except (OSError, ValueError):
+            self.history_view.set_message("The monthly report could not be saved.")
+        else:
+            self.history_view.set_message(f"Saved monthly report to {path.name}.")
 
     def show_monthly_report(self):
         self._show_report("Monthly study report", monthly_report)

@@ -12,7 +12,7 @@ Use **Back up history** to save completed sessions as a JSON file outside the hi
 
 **Monthly report** shows month-to-date time, sessions, active days, the earliest highest-total day and the three most studied subjects.
 
-**Weekly report** shows daily minutes from Monday through today, active days, average minutes per active day (rounded to whole minutes) and the previous full week's total across all subjects.
+**Weekly report** shows daily minutes from Monday through today, active days, average minutes per active day (rounded to whole minutes) and the previous full week's total. Select an exact subject beside the weekly button or keep All subjects.
 
 ## Windows installation
 

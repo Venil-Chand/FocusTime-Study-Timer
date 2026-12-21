@@ -803,7 +803,7 @@ class FocusTimeApp:
             message = "The session could not be removed."
         else:
             self.removals.append(session)
-            self.history_view.undo_button.grid(row=6, column=0, sticky="w", padx=18, pady=(0, 12))
+            self.history_view.undo_button.grid(row=7, column=0, sticky="w", padx=18, pady=(0, 12))
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
@@ -826,18 +826,23 @@ class FocusTimeApp:
         self.history_view.set_message(message)
 
     def show_weekly_report(self):
-        self._show_report("Weekly study report", weekly_report)
+        view = self.history_view
+        subject = view.weekly_options[view.weekly_subject.get()]
+        self._show_report("Weekly study report", weekly_report, subject)
 
     def show_monthly_report(self):
         self._show_report("Monthly study report", monthly_report)
 
-    def _show_report(self, title, report):
+    def _show_report(self, title, report, subject=None):
         self.reload_history()
         if self.history_error:
             self.history_view.set_message("History unavailable. Check your saved records.")
             return
-        messagebox.showinfo(title, report(self.sessions, date.today()),
-                            parent=self.root)
+        rows = self.sessions
+        if subject is not None:
+            rows = [s for s in rows if s.subject == subject]
+            title = f"{title} - {subject}"
+        messagebox.showinfo(title, report(rows, date.today()), parent=self.root)
 
     def backup_history(self):
         if self.history is None or self.pending_sessions:

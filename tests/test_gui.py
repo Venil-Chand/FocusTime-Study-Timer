@@ -768,6 +768,18 @@ class TestFocusTimeFeatures(AppTestCase):
         total, count = self.app.progress_stats.tiles["total"]
         self.assertEqual((total.cget("text"), count.cget("text")), ("1h 30m", "3 sessions"))
 
+    def test_weekly_subject_filter_is_independent_of_analytics(self):
+        for name, minutes in (("Art", 15), ("Art history", 30)):
+            self.history.save(name, StudySession(name, minutes, date.today()))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.weekly_subject.set("Subject: Art")
+        with patch("main.messagebox.showinfo") as info:
+            view.report_button.invoke()
+        self.assertIn("Art", info.call_args.args[0])
+        self.assertIn("Week to date: 15 min", info.call_args.args[1])
+        self.assertEqual(self.app.analytics.filter.get(), "All Subjects")
+
     def test_month_report_reads_latest_sessions(self):
         self.history.save("one", StudySession("Art", 25, date.today()))
         with patch("main.messagebox.showinfo") as info:

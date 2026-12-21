@@ -84,7 +84,7 @@ Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move o
 
 **History** groups completed sessions by day, newest first. Use **Older** and **Newer** to browse 50 sessions at a time. **Search subjects** searches across the full history and takes you to the first page of matches. Each day’s heading includes all matching sessions for that day, even when they span two pages. The total at the top covers all saved sessions.
 
-**Remove** deletes a session saved by mistake after you confirm. **Undo removal** restores only the last removed session until you close the app. It requires hard links and never replaces an existing record. **Export CSV** saves every session to a .csv file outside the history folder with the date, subject and minutes. FocusTime dates each record by the local time at which its countdown reached 00:00. Pauses, breaks, reset countdowns and time the computer spent asleep add no study minutes.
+**Remove** deletes a session saved by mistake after you confirm. **Undo removal** restores up to ten removed sessions, newest removal first, until you close the app. It requires hard links and never replaces an existing record. **Export CSV** saves every session to a .csv file outside the history folder with the date, subject and minutes. FocusTime dates each record by the local time at which its countdown reached 00:00. Pauses, breaks, reset countdowns and time the computer spent asleep add no study minutes.
 
 ### When the computer sleeps
 

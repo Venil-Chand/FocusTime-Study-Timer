@@ -815,6 +815,19 @@ class TestFocusTimeFeatures(AppTestCase):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
 
+    def test_undo_multiple_removals_in_reverse_order(self):
+        for key in ("first", "second"):
+            self.history.save(key, StudySession(key, 15, date.today()))
+        self.app.reload_history()
+        with patch("main.messagebox.askyesno", return_value=True):
+            for key in ("first", "second"):
+                self.app.remove_session(next(s for s in self.app.sessions if s.session_id == key))
+        self.app.undo_remove()
+        self.assertEqual([s.session_id for s in self.app.sessions], ["second"])
+        self.app.undo_remove()
+        self.assertEqual({s.session_id for s in self.app.sessions}, {"first", "second"})
+        self.assertFalse(self.app.removals)
+
     def test_undo_removal_preserves_id_and_never_replaces_a_record(self):
         original = StudySession("Maths", 30, date.today())
         self.history.save("one", original)

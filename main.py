@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
+from collections import deque
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from uuid import uuid4
@@ -62,7 +63,7 @@ class FocusTimeApp:
         self.feedback = ""
         self.last_phase = self.cycle.phase
         self.pending_sessions = {}
-        self.last_removed = None
+        self.removals = deque(maxlen=10)
         self.sessions = []
         self.history_error = False
         self.loaded_on = None
@@ -791,7 +792,7 @@ class FocusTimeApp:
     def remove_session(self, session):
         when = f"{session.completed_on:%d %b %Y}"
         question = (f"Remove {format_minutes(session.minutes)} of {session.subject} "
-                    f"from {when}?\n\nYou can undo the latest removal until you close FocusTime.")
+                    f"from {when}?\n\nYou can undo the last 10 removals until you close FocusTime.")
         if not messagebox.askyesno("Remove session", question, parent=self.root):
             return
         try:
@@ -801,24 +802,25 @@ class FocusTimeApp:
                          describe(error))
             message = "The session could not be removed."
         else:
-            self.last_removed = session
+            self.removals.append(session)
             self.history_view.undo_button.grid(row=6, column=0, sticky="w", padx=18, pady=(0, 12))
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
 
     def undo_remove(self):
-        if self.last_removed is None:
+        if not self.removals:
             return
         try:
-            self.history.recover(self.last_removed)
+            self.history.recover(self.removals[-1])
         except FileExistsError:
             message = "A record already exists. Nothing was overwritten."
         except (OSError, ValueError):
             message = "Could not undo removal. Check the history folder and retry."
         else:
-            self.last_removed = None
-            self.history_view.undo_button.grid_remove()
+            self.removals.pop()
+            if not self.removals:
+                self.history_view.undo_button.grid_remove()
             message = "Session restored."
         self.reload_history()
         self.history_view.set_message(message)

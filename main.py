@@ -815,6 +815,9 @@ class FocusTimeApp:
             self.history.recover(self.removals[-1])
         except FileExistsError:
             message = "A record already exists. Nothing was overwritten."
+            if len(self.removals) > 1:
+                self.removals.rotate(1)
+                message += " Press Undo again to try the next removal."
         except (OSError, ValueError):
             message = "Could not undo removal. Check the history folder and retry."
         else:

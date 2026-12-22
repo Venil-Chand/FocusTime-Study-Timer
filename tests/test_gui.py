@@ -840,6 +840,20 @@ class TestFocusTimeFeatures(AppTestCase):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
 
+    def test_conflicting_undo_keeps_earlier_removal_reachable(self):
+        for name in ("One", "Two"):
+            self.history.save(name, StudySession(name, 10, date.today()))
+        self.app.reload_history()
+        with patch("main.messagebox.askyesno", return_value=True):
+            for name in ("One", "Two"):
+                self.app.remove_session(next(s for s in self.app.sessions if s.subject == name))
+        self.history.save("Two", StudySession("Replacement", 30, date.today()))
+        self.app.undo_remove()
+        self.assertEqual([s.subject for s in self.app.sessions], ["Replacement"])
+        self.app.undo_remove()
+        self.assertEqual({s.subject for s in self.app.sessions}, {"One", "Replacement"})
+        self.assertEqual(self.app.removals[-1].subject, "Two")
+
     def test_undo_multiple_removals_in_reverse_order(self):
         for key in ("first", "second"):
             self.history.save(key, StudySession(key, 15, date.today()))

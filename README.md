@@ -33,7 +33,7 @@ The screenshots show the running Windows app with sample records created for the
 - Colours the timer by mode: green for study, blue for a short break and purple for a long break.
 - Accepts custom durations in whole minutes, or one of three presets, and rejects zero, negative numbers, decimals and words.
 - Keeps time with the computer's clock, so the countdown stays accurate even when it is not checked every second.
-- Tracks daily goal progress, your study streak, this week against last week, and your all-time total on the dashboard.
+- Tracks daily and weekly goal progress (Monday start, 630 minutes by default, configurable in Settings), your study streak, this week against last week, and your all-time total on the dashboard.
 - Charts daily and monthly study time and compares subjects in a selected period.
 - Lists your sessions by day, lets you search them by subject, remove one saved by mistake, and export them to a CSV file.
 - Saves completed study sessions, custom durations, the daily goal, alert choices and your preferred theme locally.

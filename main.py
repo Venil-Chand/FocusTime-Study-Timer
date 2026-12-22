@@ -365,7 +365,7 @@ class FocusTimeApp:
 
         goal = ui.card(content)
         goal.grid(row=2, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
-        ui.label(goal, "Daily goal", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
+        ui.label(goal, "Study goals", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
         ui.label(goal, "Study minutes per day", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19)
         goal_row = ctk.CTkFrame(goal, fg_color="transparent")
         goal_row.pack(anchor="w", padx=19, pady=(4, 5))
@@ -375,6 +375,14 @@ class FocusTimeApp:
         self.goal_entry.bind("<Return>", lambda event: self.apply_goal())
         self.goal_button = ui.button(goal_row, "Apply goal", self.apply_goal, width=96)
         self.goal_button.pack(side="left")
+        ui.label(goal, "Study minutes per week", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19)
+        weekly = ctk.CTkFrame(goal, fg_color="transparent")
+        weekly.pack(anchor="w", padx=19, pady=(4, 5))
+        self.weekly_entry = ui.entry(weekly, width=85)
+        self.weekly_entry.insert(0, str(self.preferences.weekly_goal))
+        self.weekly_entry.pack(side="left", padx=(0, 10))
+        self.weekly_entry.bind("<Return>", lambda event: self.apply_weekly_goal())
+        ui.button(weekly, "Apply week", self.apply_weekly_goal, width=96).pack(side="left")
         self.goal_status = ui.label(goal, size=13, colour_pair=ui.MUTED)
         self.goal_status.pack(anchor="w", padx=19, pady=(0, 8))
 
@@ -484,6 +492,18 @@ class FocusTimeApp:
             self.preferences = replace(self.preferences, daily_goal=goal)
             self.update_daily_goal()
             message = self.save_preferences("Daily goal saved.")
+        self.goal_status.configure(text=message)
+
+    def apply_weekly_goal(self):
+        try:
+            goal = parse_minutes(self.weekly_entry.get())
+            float(goal * 60)
+        except (ValueError, OverflowError):
+            message = "Enter a valid positive number of minutes."
+        else:
+            self.preferences = replace(self.preferences, weekly_goal=goal)
+            self.progress_stats.show(self.sessions, self.history_error, date.today(), goal)
+            message = self.save_preferences("Weekly goal saved.")
         self.goal_status.configure(text=message)
 
     def save_preferences(self, message):
@@ -773,7 +793,7 @@ class FocusTimeApp:
         self.history_error = has_error
         self.loaded_on = today
         self.update_daily_goal()
-        self.progress_stats.show(sessions, has_error, today)
+        self.progress_stats.show(sessions, has_error, today, self.preferences.weekly_goal)
         self.recent_subjects.show(sessions, has_error, self.cycle.phase == "ready")
         self.analytics.set_sessions(sessions, has_error)
         self.history_view.show(sessions, has_error)

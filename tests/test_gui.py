@@ -1,6 +1,7 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
 from collections import Counter
+import json
 import csv
 from datetime import date, datetime, timedelta
 import os
@@ -559,6 +560,17 @@ class TestFocusTimeApp(AppTestCase):
         preferences, error = Preferences.load(self.settings_file)
         self.assertFalse(error)
         self.assertEqual((preferences.theme, preferences.daily_goal), ("Light", 60))
+
+    def test_weekly_target_persists_and_tracks_progress(self):
+        self.history.save("one", StudySession("Art", 30, date.today()))
+        self.app.reload_history()
+        for value in ("60", "0"):
+            self.app.weekly_entry.delete(0, "end")
+            self.app.weekly_entry.insert(0, value)
+            self.app.apply_weekly_goal()
+            self.assertEqual(self.app.preferences.weekly_goal, 60)
+        self.assertIn("50% of weekly goal", self.app.progress_stats.tiles["week"][1].cget("text"))
+        self.assertEqual(json.loads(self.settings_file.read_text())["weekly_goal"], 60)
 
     def test_invalid_daily_goal_keeps_the_previous_goal(self):
         self.app.goal_entry.delete(0, "end")

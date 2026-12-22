@@ -8,6 +8,16 @@ from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_month_comparison_handles_new_year_and_short_months(self):
+        rows = [StudySession("A", 25, date(2025, 12, 1)),
+                StudySession("A", 90, date(2025, 12, 3)),
+                StudySession("B", 10, date(2026, 1, 2))]
+        text = monthly_report(iter(rows), date(2026, 1, 2))
+        self.assertIn("2025-12-01 to 2025-12-02: 25 min", text)
+        self.assertIn("Change: 15 min less", text)
+        self.assertIn("2024-02-29: 0 min", monthly_report([], date(2024, 3, 31)))
+        self.assertNotIn("Change:", monthly_report([], date.min))
+
     def test_month_report_leap_day_and_ties(self):
         today = date(2024, 2, 29)
         rows = [StudySession("Art", 20, today), StudySession("Art", 10, today),

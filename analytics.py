@@ -112,6 +112,11 @@ def week_totals(sessions, today):
 def monthly_report(sessions, today):
     """Summarize the current month through today, excluding future records."""
     start = today.replace(day=1)
+    previous_end = start - timedelta(days=1) if start > date.min else None
+    previous = 0
+    if previous_end:
+        previous_start = previous_end.replace(day=1)
+        previous_end = previous_end.replace(day=min(today.day, previous_end.day))
     days, subjects = Counter(), Counter()
     count = 0
     for session in sessions:
@@ -119,9 +124,16 @@ def monthly_report(sessions, today):
             days[session.completed_on] += session.minutes
             subjects[session.subject] += session.minutes
             count += 1
+        elif previous_end and previous_start <= session.completed_on <= previous_end:
+            previous += session.minutes
     lines = [f"{start.isoformat()} to {today.isoformat()}",
              f"Month to date: {format_minutes(sum(days.values()))}",
              f"Sessions: {count} | Active days: {len(days)} of {today.day}"]
+    if previous_end:
+        delta = sum(days.values()) - previous
+        change = "No change" if delta == 0 else f"{format_minutes(abs(delta))} {'more' if delta > 0 else 'less'}"
+        lines.append(f"{previous_start} to {previous_end}: {format_minutes(previous)}")
+        lines.append(f"Change: {change}")
     if days:
         best = min(days, key=lambda day: (-days[day], day))
         lines.extend([f"Best day: {best.isoformat()} ({format_minutes(days[best])})",

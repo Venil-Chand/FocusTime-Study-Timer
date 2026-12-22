@@ -1,6 +1,7 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
 from collections import Counter
+import json
 import csv
 from datetime import date, datetime, timedelta
 import os
@@ -560,6 +561,17 @@ class TestFocusTimeApp(AppTestCase):
         self.assertFalse(error)
         self.assertEqual((preferences.theme, preferences.daily_goal), ("Light", 60))
 
+    def test_weekly_target_persists_and_tracks_progress(self):
+        self.history.save("one", StudySession("Art", 30, date.today()))
+        self.app.reload_history()
+        for value in ("60", "0"):
+            self.app.weekly_entry.delete(0, "end")
+            self.app.weekly_entry.insert(0, value)
+            self.app.apply_weekly_goal()
+            self.assertEqual(self.app.preferences.weekly_goal, 60)
+        self.assertIn("50% of weekly goal", self.app.progress_stats.tiles["week"][1].cget("text"))
+        self.assertEqual(json.loads(self.settings_file.read_text())["weekly_goal"], 60)
+
     def test_invalid_daily_goal_keeps_the_previous_goal(self):
         self.app.goal_entry.delete(0, "end")
         self.app.goal_entry.insert(0, "-5")
@@ -839,6 +851,20 @@ class TestFocusTimeFeatures(AppTestCase):
             with self.subTest(target=target), patch("main.filedialog.asksaveasfilename", return_value=str(target)):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
+
+    def test_conflicting_undo_keeps_earlier_removal_reachable(self):
+        for name in ("One", "Two"):
+            self.history.save(name, StudySession(name, 10, date.today()))
+        self.app.reload_history()
+        with patch("main.messagebox.askyesno", return_value=True):
+            for name in ("One", "Two"):
+                self.app.remove_session(next(s for s in self.app.sessions if s.subject == name))
+        self.history.save("Two", StudySession("Replacement", 30, date.today()))
+        self.app.undo_remove()
+        self.assertEqual([s.subject for s in self.app.sessions], ["Replacement"])
+        self.app.undo_remove()
+        self.assertEqual({s.subject for s in self.app.sessions}, {"One", "Replacement"})
+        self.assertEqual(self.app.removals[-1].subject, "Two")
 
     def test_undo_multiple_removals_in_reverse_order(self):
         for key in ("first", "second"):

@@ -70,7 +70,7 @@ class ProgressStats(ctk.CTkFrame):
             detail.pack(anchor="w", padx=16, pady=(0, 12))
             self.tiles[key] = (value, detail)
 
-    def show(self, sessions, has_error, today):
+    def show(self, sessions, has_error, today, weekly_goal):
         if has_error:
             for value, detail in self.tiles.values():
                 value.configure(text="—")
@@ -82,7 +82,8 @@ class ProgressStats(ctk.CTkFrame):
         texts = {
             "streak": (plural(current, "day"),
                        f"Best · {plural(best, 'day')}" if best else "Study today to start one"),
-            "week": (format_minutes(this_week), f"Last week · {format_minutes(last_week)}"),
+            "week": (format_minutes(this_week), f"Last week · {format_minutes(last_week)}\n"
+                     f"{this_week * 100 // weekly_goal}% of weekly goal"),
             "total": (format_minutes(sum(session.minutes for session in counted)),
                       plural(len(counted), "session")),
         }

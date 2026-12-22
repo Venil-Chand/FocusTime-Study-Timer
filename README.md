@@ -10,7 +10,7 @@ FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It kee
 
 Use **Back up history** to save completed sessions as a JSON file outside the history folder. Keep this file private because it contains subject names and dates. **Restore history** previews the new and already saved session counts before confirmation. It adds missing records, skips exact matches and rejects conflicting IDs. Records and backups with duplicate JSON fields are rejected to avoid silently changing a session. If a write fails, retry with the same file. Restoring requires a filesystem supporting hard links, such as NTFS. Settings are stored separately.
 
-**Monthly report** shows month-to-date time, sessions, active days, the earliest highest-total day and the three most studied subjects. **Save monthly report** writes the same summary to a UTF-8 text file outside the history folder. Review subject names before sharing.
+**Monthly report** shows month-to-date time, sessions, active days, the earliest highest-total day and the three most studied subjects. The comparison covers the previous month through the same day number or its last day, whichever comes first. **Save monthly report** writes the same summary to a UTF-8 text file outside the history folder. Review subject names before sharing.
 
 **Weekly report** shows daily minutes from Monday through today, active days, average minutes per active day (rounded to whole minutes) and the previous full week's total. Select an exact subject beside the weekly button or keep All subjects.
 
@@ -33,7 +33,7 @@ The screenshots show the running Windows app with sample records created for the
 - Colours the timer by mode: green for study, blue for a short break and purple for a long break.
 - Accepts custom durations in whole minutes, or one of three presets, and rejects zero, negative numbers, decimals and words.
 - Keeps time with the computer's clock, so the countdown stays accurate even when it is not checked every second.
-- Tracks daily goal progress, your study streak, this week against last week, and your all-time total on the dashboard.
+- Tracks daily and weekly goal progress (Monday start, 630 minutes by default, configurable in Settings), your study streak, this week against last week, and your all-time total on the dashboard.
 - Charts daily and monthly study time and compares subjects in a selected period.
 - Lists your sessions by day, lets you search them by subject, remove one saved by mistake, and export them to a CSV file.
 - Saves completed study sessions, custom durations, the daily goal, alert choices and your preferred theme locally.
@@ -84,7 +84,7 @@ Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move o
 
 **History** groups completed sessions by day, newest first. Use **Older** and **Newer** to browse 50 sessions at a time. **Search subjects** searches across the full history and takes you to the first page of matches. Each day’s heading includes all matching sessions for that day, even when they span two pages. The total at the top covers all saved sessions.
 
-**Remove** deletes a session saved by mistake after you confirm. **Undo removal** restores up to ten removed sessions, newest removal first, until you close the app. It requires hard links and never replaces an existing record. **Export CSV** saves every session to a .csv file outside the history folder with the date, subject and minutes. FocusTime dates each record by the local time at which its countdown reached 00:00. Pauses, breaks, reset countdowns and time the computer spent asleep add no study minutes.
+**Remove** deletes a session saved by mistake after you confirm. **Undo removal** restores up to ten removed sessions, newest removal first, until you close the app. It requires hard links and never replaces an existing record. A conflicting removal moves behind the others so you can continue undoing. **Export CSV** saves every session to a .csv file outside the history folder with the date, subject and minutes. FocusTime dates each record by the local time at which its countdown reached 00:00. Pauses, breaks, reset countdowns and time the computer spent asleep add no study minutes.
 
 ### When the computer sleeps
 

@@ -20,6 +20,8 @@ class Preferences:
     auto_start_breaks: bool = False
     auto_start_study: bool = False
 
+    weekly_goal: int = 630
+
     @classmethod
     def load(cls, path):
         if path is None:
@@ -29,7 +31,7 @@ class Preferences:
             preferences = cls(**saved)
             if preferences.theme not in ("Dark", "Light"):
                 raise ValueError("Invalid theme")
-            for value in (preferences.daily_goal, preferences.study,
+            for value in (preferences.daily_goal, preferences.weekly_goal, preferences.study,
                           preferences.short_break, preferences.long_break):
                 if type(value) is not int or value <= 0:
                     raise ValueError("Invalid duration")

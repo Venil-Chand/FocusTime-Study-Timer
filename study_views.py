@@ -208,6 +208,9 @@ class HistoryView:
             self.bounds.append(field)
         ui.button(dates, "Apply", self.apply_dates, width=62).pack(side="left")
         ui.button(dates, "Clear", self.clear_dates, width=60).pack(side="left", padx=4)
+        self.export_matches = ui.button(tools, "Export matches", lambda: export_sessions(filtered=True),
+                                        width=115)
+        self.export_matches.pack(side="left", padx=(8, 0))
         page_row = ctk.CTkFrame(self.list_card, fg_color="transparent")
         page_row.pack(fill="x", padx=18, pady=(0, 6))
         self.shown = ui.label(page_row, size=12, colour_pair=ui.MUTED)

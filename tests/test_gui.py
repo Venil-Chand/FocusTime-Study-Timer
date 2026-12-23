@@ -907,6 +907,20 @@ class TestFocusTimeFeatures(AppTestCase):
         self.assertEqual(self.history.load(), [updated])
         self.assertEqual(self.app.sessions, [updated])
 
+    def test_filtered_csv_includes_every_matching_page(self):
+        for key in range(3):
+            self.history.save(str(key), StudySession("Art", 10, date.today()))
+        self.history.save("extra", StudySession("Music", 10, date.today()))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.PAGE_SIZE = 1
+        view.search.insert(0, "Art")
+        target = self.settings_file.parent / "matches.csv"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(target)):
+            view.export_matches.invoke()
+        with target.open(encoding="utf-8-sig") as stream:
+            self.assertEqual([row["Subject"] for row in csv.DictReader(stream)], ["Art"] * 3)
+
     def test_history_dates_combine_with_search_and_reject_reversed_range(self):
         for key, day in enumerate((28, 29)):
             self.history.save(str(key), StudySession("Art", 20, date(2024, 2, day)))

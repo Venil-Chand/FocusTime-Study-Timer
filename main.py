@@ -931,7 +931,16 @@ class FocusTimeApp:
         self.reload_history()
         self.history_view.set_message(message)
 
-    def export_history(self):
+    def export_history(self, *, filtered=False):
+        if filtered:
+            if not self.history_view.apply_dates():
+                return
+            rows = self.history_view.matching_sessions()
+            if not rows:
+                self.history_view.set_message("No matching sessions to export.")
+                return
+        else:
+            rows = self.sessions
         name = filedialog.asksaveasfilename(
             parent=self.root, title="Export study history", defaultextension=".csv",
             filetypes=[("CSV files", "*.csv")],
@@ -946,12 +955,12 @@ class FocusTimeApp:
                     or (self.history and path.resolve().is_relative_to(self.history.folder.resolve()))):
                 self.history_view.set_message("Choose a .csv file outside the history folder.")
                 return
-            export_csv(self.sessions, path)
+            export_csv(rows, path)
         except OSError as error:
             logger.error("History export to %s failed: %s", path.name, describe(error))
             message = "The history could not be exported."
         else:
-            count = len(self.sessions)
+            count = len(rows)
             message = f"Exported {count} session{'' if count == 1 else 's'} to {path.name}."
         self.history_view.set_message(message)
 

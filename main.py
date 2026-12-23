@@ -90,7 +90,7 @@ class FocusTimeApp:
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
                                         self.remove_session, self.export_history, self.backup_history,
                                         self.restore_history, self.show_weekly_report, self.undo_remove,
-                                        self.show_monthly_report, self.export_monthly_report)
+                                        self.show_monthly_report, self.export_monthly_report, self.edit_session)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -809,6 +809,48 @@ class FocusTimeApp:
             self.feedback = "Study history saved."
         self.refresh()
 
+    def edit_session(self, session):
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Edit session")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        fields = []
+        for label, value in (("Subject", session.subject), ("Minutes", str(session.minutes)),
+                             ("Date (YYYY-MM-DD)", session.completed_on.isoformat())):
+            ui.label(dialog, label, 13, True).pack(anchor="w", padx=20, pady=(12, 4))
+            entry = ui.entry(dialog, width=300)
+            entry.insert(0, value)
+            entry.pack(padx=20)
+            fields.append(entry)
+        status = ui.label(dialog, "", 12, colour_pair=ui.DANGER, wraplength=300)
+        status.pack(pady=6)
+
+        def save(event=None):
+            try:
+                self.correct_session(session, *(field.get() for field in fields))
+            except (ValueError, OSError, TypeError, KeyError, RecursionError):
+                status.configure(text="Check the subject, minutes and date. If the record changed, refresh History.")
+                return
+            dialog.destroy()
+            self.history_view.set_message("Session updated.")
+
+        ui.button(dialog, "Save changes", save, primary=True).pack(pady=(0, 16))
+        dialog.bind("<Return>", save)
+        dialog.bind("<Escape>", lambda event: dialog.destroy())
+        dialog.wait_visibility()
+        dialog.grab_set()
+        fields[0].focus_set()
+
+    def correct_session(self, original, subject, minutes, day):
+        completed = date.fromisoformat(day.strip())
+        if completed.isoformat() != day.strip() or completed > date.today():
+            raise ValueError("Invalid session date")
+        duration = parse_minutes(minutes)
+        if duration > 1440:
+            raise ValueError("A session cannot exceed one day")
+        self.history.update(original, StudySession(subject.strip(), duration, completed))
+        self.reload_history()
+
     def remove_session(self, session):
         when = f"{session.completed_on:%d %b %Y}"
         question = (f"Remove {format_minutes(session.minutes)} of {session.subject} "
@@ -931,7 +973,16 @@ class FocusTimeApp:
         self.reload_history()
         self.history_view.set_message(message)
 
-    def export_history(self):
+    def export_history(self, *, filtered=False):
+        if filtered:
+            if not self.history_view.apply_dates():
+                return
+            rows = self.history_view.matching_sessions()
+            if not rows:
+                self.history_view.set_message("No matching sessions to export.")
+                return
+        else:
+            rows = self.sessions
         name = filedialog.asksaveasfilename(
             parent=self.root, title="Export study history", defaultextension=".csv",
             filetypes=[("CSV files", "*.csv")],
@@ -946,12 +997,12 @@ class FocusTimeApp:
                     or (self.history and path.resolve().is_relative_to(self.history.folder.resolve()))):
                 self.history_view.set_message("Choose a .csv file outside the history folder.")
                 return
-            export_csv(self.sessions, path)
+            export_csv(rows, path)
         except OSError as error:
             logger.error("History export to %s failed: %s", path.name, describe(error))
             message = "The history could not be exported."
         else:
-            count = len(self.sessions)
+            count = len(rows)
             message = f"Exported {count} session{'' if count == 1 else 's'} to {path.name}."
         self.history_view.set_message(message)
 

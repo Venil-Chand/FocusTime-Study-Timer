@@ -145,6 +145,12 @@ class StudyHistory:
                 stream.close()
                 temporary.unlink(missing_ok=True)
 
+    def update(self, original, corrected):
+        path = self.record_path(original.session_id)
+        if _read_session(path) != original:
+            raise ValueError("The session changed. Refresh history before editing.")
+        self.save(original.session_id, corrected)
+
     def delete(self, session_id, *, expected=None):
         """Remove one saved session, for example one recorded by mistake."""
         path = self.record_path(session_id)

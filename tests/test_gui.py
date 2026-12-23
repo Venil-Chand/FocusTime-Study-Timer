@@ -921,6 +921,21 @@ class TestFocusTimeFeatures(AppTestCase):
         with target.open(encoding="utf-8-sig") as stream:
             self.assertEqual([row["Subject"] for row in csv.DictReader(stream)], ["Art"] * 3)
 
+    def test_edit_session_validates_and_preserves_identity(self):
+        self.history.save("one", StudySession("Art", 10, date.today()))
+        self.app.reload_history()
+        old = self.app.sessions[0]
+        for fields in [(" ", "10", "2024-01-01"), ("Art", "0", "2024-01-01"),
+                       ("Art", "30", "2024-02-30"), ("Art", "20", "9999-01-01")]:
+            with self.assertRaises(ValueError):
+                self.app.correct_session(old, *fields)
+        self.assertEqual(self.history.load(), [old])
+        self.app.correct_session(old, "Music", "25", "2024-02-29")
+        self.assertEqual(self.app.sessions, [StudySession("Music", 25, date(2024, 2, 29))])
+        self.assertEqual(self.app.sessions[0].session_id, "one")
+        with self.assertRaises(ValueError):
+            self.app.correct_session(old, "Old", "10", "2024-01-01")
+
     def test_history_dates_combine_with_search_and_reject_reversed_range(self):
         for key, day in enumerate((28, 29)):
             self.history.save(str(key), StudySession("Art", 20, date(2024, 2, day)))

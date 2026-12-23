@@ -139,9 +139,10 @@ class HistoryView:
 
     PAGE_SIZE = 50
 
-    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month):
+    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month, edit_session):
         self.sessions = []
         self.has_error = False
+        self.edit_session = edit_session
         self.remove_session = remove_session
         self.root = content.winfo_toplevel()
         self.pending_search = None
@@ -371,13 +372,15 @@ class HistoryView:
                 record.grid_columnconfigure(0, weight=1)
                 record.grid_columnconfigure(2, minsize=76)
                 subject = ui.label(record, session.subject, 14, bold=True,
-                                   anchor="w", justify="left", wraplength=300)
+                                   anchor="w", justify="left", wraplength=230)
                 subject.grid(row=0, column=0, sticky="ew", padx=(12, 8), pady=6)
                 duration = ui.label(record, format_minutes(session.minutes), 13,
                                     bold=True, colour_pair=ui.MUTED)
                 duration.grid(row=0, column=1, sticky="e", padx=(0, 8))
                 remove = None
                 if session.session_id is not None:
+                    ui.button(record, "Edit", lambda item=session: self.edit_session(item),
+                              width=52, height=28).grid(row=0, column=2, sticky="e", padx=4)
                     remove = ui.button(
                         record, "Remove", lambda session=session: self.remove_session(session),
                         width=70, height=28, fg_color="transparent", border_width=0,
@@ -389,7 +392,7 @@ class HistoryView:
                                 control.configure(text_color=ui.DANGER))
                     remove.bind("<Leave>", lambda event, control=remove:
                                 control.configure(text_color=ui.MUTED))
-                    remove.grid(row=0, column=2, sticky="e", padx=(0, 6))
+                    remove.grid(row=0, column=3, sticky="e", padx=(0, 6))
                 self.entries.append((session, subject, remove))
                 row += 1
 

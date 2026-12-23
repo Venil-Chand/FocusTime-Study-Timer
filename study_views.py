@@ -1,6 +1,7 @@
 """The daily goal card, progress tiles and saved-session history."""
 
 from collections import Counter
+from datetime import date
 from itertools import groupby
 import tkinter as tk
 
@@ -195,6 +196,18 @@ class HistoryView:
         self.search = ui.entry(heading, width=190, placeholder_text="Search subjects")
         self.search.pack(side="right")
         self.search.bind("<KeyRelease>", self.schedule_search)
+        dates = ctk.CTkFrame(self.list_card, fg_color="transparent")
+        dates.pack(fill="x", padx=18, pady=6)
+        self.date_range = (None, None)
+        self.bounds = []
+        for caption in ("From", "To"):
+            ui.label(dates, caption, 12).pack(side="left", padx=(0, 4))
+            field = ui.entry(dates, width=112, placeholder_text="YYYY-MM-DD")
+            field.pack(side="left", padx=(0, 8))
+            field.bind("<Return>", lambda event: self.apply_dates())
+            self.bounds.append(field)
+        ui.button(dates, "Apply", self.apply_dates, width=62).pack(side="left")
+        ui.button(dates, "Clear", self.clear_dates, width=60).pack(side="left", padx=4)
         page_row = ctk.CTkFrame(self.list_card, fg_color="transparent")
         page_row.pack(fill="x", padx=18, pady=(0, 6))
         self.shown = ui.label(page_row, size=12, colour_pair=ui.MUTED)
@@ -233,6 +246,36 @@ class HistoryView:
             self.message.grid(row=3, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         else:
             self.message.grid_forget()
+
+    def clear_dates(self):
+        for field in self.bounds:
+            field.delete(0, "end")
+        self.apply_dates()
+
+    def apply_dates(self):
+        try:
+            values = [field.get().strip() for field in self.bounds]
+            start, end = [date.fromisoformat(text) if text else None for text in values]
+            if any(day and day.isoformat() != text for day, text in zip((start, end), values)):
+                raise ValueError
+        except ValueError:
+            self.set_message("Use YYYY-MM-DD or leave either date blank.")
+            return False
+        if start and end and start > end:
+            self.set_message("From must be on or before To.")
+            return False
+        self.date_range = start, end
+        self.page = 0
+        self.set_message("")
+        self.render()
+        return True
+
+    def matching_sessions(self):
+        start, end = self.date_range
+        query = self.search.get().strip().casefold()
+        return [s for s in self.sessions if query in s.subject.casefold()
+                and (not start or s.completed_on >= start)
+                and (not end or s.completed_on <= end)]
 
     def schedule_search(self, event=None):
         # Wait for a pause in typing so each key press does not rebuild the list.
@@ -275,8 +318,7 @@ class HistoryView:
         if self.query != query.casefold():
             self.query = query.casefold()
             self.page = 0
-        matches = [session for session in self.sessions
-                   if self.query in session.subject.casefold()]
+        matches = self.matching_sessions()
         last_page = max(0, (len(matches) - 1) // self.PAGE_SIZE)
         self.page = max(0, min(self.page, last_page))
         start = self.page * self.PAGE_SIZE
@@ -295,7 +337,7 @@ class HistoryView:
             empty, shown = "No sessions match your search.", ""
         else:
             empty = None
-            shown = plural(len(matches), "matching session") if query else "Newest first"
+            shown = plural(len(matches), "matching session") if query or any(self.date_range) else "Newest first"
             if last_page:
                 page_range = str(stop) if start + 1 == stop else f"{start + 1}–{stop}"
                 shown = f"Showing {page_range} of {len(matches)}"

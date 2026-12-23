@@ -907,6 +907,22 @@ class TestFocusTimeFeatures(AppTestCase):
         self.assertEqual(self.history.load(), [updated])
         self.assertEqual(self.app.sessions, [updated])
 
+    def test_history_dates_combine_with_search_and_reject_reversed_range(self):
+        for key, day in enumerate((28, 29)):
+            self.history.save(str(key), StudySession("Art", 20, date(2024, 2, day)))
+        self.history.save("other", StudySession("Music", 10, date(2024, 2, 29)))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.search.insert(0, "art")
+        view.bounds[0].insert(0, "2024-02-29")
+        self.assertTrue(view.apply_dates())
+        self.assertEqual(len(view.entries), 1)
+        view.bounds[1].insert(0, "2024-02-28")
+        self.assertFalse(view.apply_dates())
+        self.assertEqual(len(view.entries), 1)
+        view.clear_dates()
+        self.assertEqual(len(view.entries), 2)
+
     def test_history_search_remove_and_export(self):
         today = date.today()
         self.history.save("maths", StudySession("Maths", 30, today))

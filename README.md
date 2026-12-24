@@ -56,7 +56,7 @@ Enter a subject or pick one of your three **Recent subjects**, then select **Sta
 
 While browsing another view, select the countdown at the top right to return to the timer. In Analytics, **Today** and **This month** return to the current period and keep your subject filter.
 
-The **Pomodoro cycle** card ticks off each finished session and highlights the one in progress. Under the timer, **Study streak** counts the days in a row with at least one completed session. It stays alive until the end of today, so studying yesterday keeps your streak while you have not studied yet today. **This week** runs from Monday.
+The **Pomodoro cycle** card ticks off each finished session and highlights the one in progress. Under the timer, **Study streak** counts the days in a row with at least one completed session. It stays alive until the end of today, so studying yesterday keeps your streak while you have not studied yet today. A reminder appears when your streak needs a session today. **This week** runs from Monday.
 
 Open **Settings** to:
 

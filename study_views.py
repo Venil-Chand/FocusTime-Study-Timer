@@ -80,9 +80,12 @@ class ProgressStats(ctk.CTkFrame):
         current, best = study_streak(sessions, today)
         this_week, last_week = week_totals(sessions, today)
         counted = [session for session in sessions if session.completed_on <= today]
+        streak_detail = f"Best · {plural(best, 'day')}" if best else "Study today to start one"
+        if current and not any(session.completed_on == today for session in counted):
+            streak_detail += "\nStudy today to keep it"
         texts = {
             "streak": (plural(current, "day"),
-                       f"Best · {plural(best, 'day')}" if best else "Study today to start one"),
+                       streak_detail),
             "week": (format_minutes(this_week), f"Last week · {format_minutes(last_week)}\n"
                      f"{this_week * 100 // weekly_goal}% of weekly goal"),
             "total": (format_minutes(sum(session.minutes for session in counted)),

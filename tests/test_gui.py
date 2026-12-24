@@ -768,6 +768,16 @@ class TestFocusTimeFeatures(AppTestCase):
         self.send_key("<Return>")
         self.assertEqual(app.cycle.phase, "studying")
 
+    def test_streak_reminder_only_until_first_session_today(self):
+        today = date.today()
+        self.history.save("prior", StudySession("Art", 20, today - timedelta(days=1)))
+        self.app.reload_history()
+        detail = self.app.progress_stats.tiles["streak"][1]
+        self.assertIn("Study today to keep it", detail.cget("text"))
+        self.history.save("now", StudySession("Art", 20, today))
+        self.app.reload_history()
+        self.assertNotIn("Study today", detail.cget("text"))
+
     def test_progress_tiles_show_streak_week_and_total(self):
         today = date.today()
         self.history.save("today", StudySession("Maths", 30, today))

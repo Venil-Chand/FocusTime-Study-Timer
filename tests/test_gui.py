@@ -884,7 +884,10 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.messagebox.askyesno", return_value=True):
             for key in ("first", "second"):
                 self.app.remove_session(next(s for s in self.app.sessions if s.session_id == key))
+        button = self.app.history_view.undo_button
+        self.assertEqual(button.cget("text"), "Undo removal (2)")
         self.app.undo_remove()
+        self.assertEqual(button.cget("text"), "Undo removal (1)")
         self.assertEqual([s.session_id for s in self.app.sessions], ["second"])
         self.app.undo_remove()
         self.assertEqual({s.session_id for s in self.app.sessions}, {"first", "second"})

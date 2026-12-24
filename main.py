@@ -893,7 +893,12 @@ class FocusTimeApp:
     def show_weekly_report(self):
         view = self.history_view
         subject = view.weekly_options[view.weekly_subject.get()]
-        self._show_report("Weekly study report", weekly_report, subject)
+        goal = self.preferences.weekly_goal if subject is None else None
+
+        def report(rows, today):
+            return weekly_report(rows, today, goal=goal)
+
+        self._show_report("Weekly study report", report, subject)
 
     def export_monthly_report(self):
         name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".txt",

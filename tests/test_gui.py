@@ -799,6 +799,7 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.messagebox.showinfo") as info:
             view.report_button.invoke()
         self.assertIn("Art", info.call_args.args[0])
+        self.assertNotIn("Weekly goal", info.call_args.args[1])
         self.assertIn("Week to date: 15 min", info.call_args.args[1])
         self.assertEqual(self.app.analytics.filter.get(), "All Subjects")
 

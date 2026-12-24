@@ -865,6 +865,7 @@ class FocusTimeApp:
             message = "The session could not be removed."
         else:
             self.removals.append(session)
+            self.history_view.undo_button.configure(text=f"Undo removal ({len(self.removals)})")
             self.history_view.undo_button.grid(row=7, column=0, sticky="w", padx=18, pady=(0, 12))
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
@@ -884,7 +885,9 @@ class FocusTimeApp:
             message = "Could not undo removal. Check the history folder and retry."
         else:
             self.removals.pop()
-            if not self.removals:
+            if self.removals:
+                self.history_view.undo_button.configure(text=f"Undo removal ({len(self.removals)})")
+            else:
                 self.history_view.undo_button.grid_remove()
             message = "Session restored."
         self.reload_history()
@@ -893,7 +896,12 @@ class FocusTimeApp:
     def show_weekly_report(self):
         view = self.history_view
         subject = view.weekly_options[view.weekly_subject.get()]
-        self._show_report("Weekly study report", weekly_report, subject)
+        goal = self.preferences.weekly_goal if subject is None else None
+
+        def report(rows, today):
+            return weekly_report(rows, today, goal=goal)
+
+        self._show_report("Weekly study report", report, subject)
 
     def export_monthly_report(self):
         name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".txt",

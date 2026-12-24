@@ -768,6 +768,16 @@ class TestFocusTimeFeatures(AppTestCase):
         self.send_key("<Return>")
         self.assertEqual(app.cycle.phase, "studying")
 
+    def test_streak_reminder_only_until_first_session_today(self):
+        today = date.today()
+        self.history.save("prior", StudySession("Art", 20, today - timedelta(days=1)))
+        self.app.reload_history()
+        detail = self.app.progress_stats.tiles["streak"][1]
+        self.assertIn("Study today to keep it", detail.cget("text"))
+        self.history.save("now", StudySession("Art", 20, today))
+        self.app.reload_history()
+        self.assertNotIn("Study today", detail.cget("text"))
+
     def test_progress_tiles_show_streak_week_and_total(self):
         today = date.today()
         self.history.save("today", StudySession("Maths", 30, today))
@@ -789,6 +799,7 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.messagebox.showinfo") as info:
             view.report_button.invoke()
         self.assertIn("Art", info.call_args.args[0])
+        self.assertNotIn("Weekly goal", info.call_args.args[1])
         self.assertIn("Week to date: 15 min", info.call_args.args[1])
         self.assertEqual(self.app.analytics.filter.get(), "All Subjects")
 
@@ -873,7 +884,10 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.messagebox.askyesno", return_value=True):
             for key in ("first", "second"):
                 self.app.remove_session(next(s for s in self.app.sessions if s.session_id == key))
+        button = self.app.history_view.undo_button
+        self.assertEqual(button.cget("text"), "Undo removal (2)")
         self.app.undo_remove()
+        self.assertEqual(button.cget("text"), "Undo removal (1)")
         self.assertEqual([s.session_id for s in self.app.sessions], ["second"])
         self.app.undo_remove()
         self.assertEqual({s.session_id for s in self.app.sessions}, {"first", "second"})

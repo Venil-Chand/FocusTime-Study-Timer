@@ -143,7 +143,7 @@ def monthly_report(sessions, today):
     return "\n".join(lines)
 
 
-def weekly_report(sessions, today):
+def weekly_report(sessions, today, goal=None):
     """Compare the current Monday-to-date period with the previous full week."""
     # Keep only the report window so a single-use iterable works for both passes.
     start = today - timedelta(days=today.weekday())
@@ -164,6 +164,12 @@ def weekly_report(sessions, today):
              f"Week to date: {format_minutes(current)} ({count} {unit})",
              f"Previous full week: {format_minutes(previous)}",
              f"Active days: {active} of {today.weekday() + 1} | Average per active day: {average}"]
+    if goal is not None:
+        remaining = max(0, goal - current)
+        days_left = 7 - today.weekday()
+        pace = (remaining + days_left - 1) // days_left
+        lines.append(f"Weekly goal: {format_minutes(remaining)} left, "
+                     f"{pace} min/day including today" if remaining else "Weekly goal reached")
     for offset in range(today.weekday() + 1):
         day = start + timedelta(days=offset)
         lines.append(f"{day:%A}: {format_minutes(days[day])}")

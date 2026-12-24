@@ -56,7 +56,7 @@ Enter a subject or pick one of your three **Recent subjects**, then select **Sta
 
 While browsing another view, select the countdown at the top right to return to the timer. In Analytics, **Today** and **This month** return to the current period and keep your subject filter.
 
-The **Pomodoro cycle** card ticks off each finished session and highlights the one in progress. Under the timer, **Study streak** counts the days in a row with at least one completed session. It stays alive until the end of today, so studying yesterday keeps your streak while you have not studied yet today. **This week** runs from Monday.
+The **Pomodoro cycle** card ticks off each finished session and highlights the one in progress. Under the timer, **Study streak** counts the days in a row with at least one completed session. It stays alive until the end of today, so studying yesterday keeps your streak while you have not studied yet today. A reminder appears when your streak needs a session today. **This week** runs from Monday. The all-subject weekly report shows the minutes still needed and the daily pace through Sunday, including today.
 
 Open **Settings** to:
 
@@ -84,7 +84,7 @@ Open **Analytics** and select **Daily** or **Monthly**. Use the arrows to move o
 
 **History** groups completed sessions by day, newest first. Use **Older** and **Newer** to browse 50 sessions at a time. Use **From** and **To** with YYYY-MM-DD dates and press **Apply**. Both boundaries are inclusive and optional. **Search subjects** searches across the full history and takes you to the first page of matches. Each day’s heading includes all matching sessions for that day, even when they span two pages. The total at the top covers all saved sessions.
 
-**Edit** corrects a saved subject, duration (1–1440 minutes) and date through today. Press Escape to cancel. **Remove** deletes a session saved by mistake after you confirm. **Undo removal** restores up to ten removed sessions, newest removal first, until you close the app. It requires hard links and never replaces an existing record. A conflicting removal moves behind the others so you can continue undoing. **Export matches** applies the current dates and subject search and exports all matching pages. **Export CSV** saves every session to a .csv file outside the history folder with the date, subject and minutes. FocusTime dates each record by the local time at which its countdown reached 00:00. Pauses, breaks, reset countdowns and time the computer spent asleep add no study minutes.
+**Edit** corrects a saved subject, duration (1–1440 minutes) and date through today. Press Escape to cancel. **Remove** deletes a session saved by mistake after you confirm. **Undo removal** restores up to ten removed sessions, newest removal first, until you close the app. The button shows how many removals remain available. Undo requires hard links and never replaces an existing record. A conflicting removal moves behind the others so you can continue undoing. **Export matches** applies the current dates and subject search and exports all matching pages. **Export CSV** saves every session to a .csv file outside the history folder with the date, subject and minutes. FocusTime dates each record by the local time at which its countdown reached 00:00. Pauses, breaks, reset countdowns and time the computer spent asleep add no study minutes.
 
 ### When the computer sleeps
 

@@ -82,6 +82,18 @@ class StudyHistory:
         }
         write_json(self.record_path(session_id), record)
 
+    def _backup_target(self, key, seen):
+        target = self.record_path(key)
+        # Backups must be portable between Windows and UTF-8 filesystems.
+        reserved = (ntpath.isreserved(target.name) if hasattr(ntpath, "isreserved")
+                    else PureWindowsPath(target.name).is_reserved())
+        if (reserved or len(target.name.encode("utf-8")) > 255
+                or key.casefold() in seen or len(key) > 200 or not key.isprintable()
+                or any(c in key for c in '<>"|?*')):
+            raise ValueError("Invalid or duplicate ID")
+        seen.add(key.casefold())
+        return target
+
     def backup(self, path):
         """Export persisted sessions with stable IDs for repeatable imports."""
         if path.resolve().is_relative_to(self.folder.resolve()):
@@ -89,6 +101,10 @@ class StudyHistory:
         sessions = self.load()
         rows = [{"id": s.session_id, "subject": s.subject, "minutes": s.minutes,
                  "completed_on": s.completed_on.isoformat()} for s in sessions]
+        seen = set()
+        for row in rows:
+            self._backup_target(row["id"], seen)
+            row["subject"].encode("utf-8")
         write_json(path, {"format": "FocusTime-history-1", "sessions": rows})
         return len(rows)
 
@@ -103,15 +119,7 @@ class StudyHistory:
         seen = set()
         for row in data["sessions"]:
             key = row["id"]
-            target = self.record_path(key)
-            # Backups must be portable between Windows and UTF-8 filesystems.
-            reserved = (ntpath.isreserved(target.name) if hasattr(ntpath, "isreserved")
-                        else PureWindowsPath(target.name).is_reserved())
-            if (reserved or len(target.name.encode("utf-8")) > 255
-                    or key.casefold() in seen or len(key) > 200 or not key.isprintable()
-                    or any(c in key for c in '<>"|?*')):
-                raise ValueError("Invalid or duplicate ID")
-            seen.add(key.casefold())
+            target = self._backup_target(key, seen)
             session = StudySession(row["subject"], row["minutes"], date.fromisoformat(row["completed_on"]))
             session.subject.encode("utf-8")
             previous = existing.get(key.casefold())

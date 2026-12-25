@@ -8,7 +8,7 @@ FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It kee
 
 ## History tools
 
-Use **Back up history** to save completed sessions as a JSON file outside the history folder. Keep this file private because it contains subject names and dates. **Restore history** previews the new and already saved session counts before confirmation. It adds missing records, skips exact matches and rejects conflicting IDs. Records and backups with duplicate JSON fields are rejected to avoid silently changing a session. If a write fails, retry with the same file. Restoring requires a filesystem supporting hard links, such as NTFS. Settings are stored separately.
+Use **Back up history** to save completed sessions as a JSON file outside the history folder. Before replacing a backup, FocusTime automatically checks session IDs against the restore rules. Keep this file private because it contains subject names and dates. **Restore history** previews the new and already saved session counts before confirmation. It adds missing records, skips exact matches and rejects conflicting IDs. Records and backups with duplicate JSON fields are rejected to avoid silently changing a session. If a write fails, retry with the same file. Restoring requires a filesystem supporting hard links, such as NTFS. Settings are stored separately.
 
 **Monthly report** shows month-to-date time, sessions, active days, the earliest highest-total day and the three most studied subjects. The comparison covers the previous month through the same day number or its last day, whichever comes first. **Save monthly report** writes the same summary to a UTF-8 text file outside the history folder. Review subject names before sharing.
 

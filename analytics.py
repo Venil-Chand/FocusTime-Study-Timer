@@ -1,5 +1,6 @@
 ﻿"""Study totals and the interactive Matplotlib analytics view."""
 
+from calendar import monthrange
 from collections import Counter
 from datetime import date, timedelta
 
@@ -109,7 +110,7 @@ def week_totals(sessions, today):
     return this_week, last_week
 
 
-def monthly_report(sessions, today):
+def monthly_report(sessions, today, weekly_goal=None):
     """Summarize the current month through today, excluding future records."""
     start = today.replace(day=1)
     previous_end = start - timedelta(days=1) if start > date.min else None
@@ -129,6 +130,12 @@ def monthly_report(sessions, today):
     lines = [f"{start.isoformat()} to {today.isoformat()}",
              f"Month to date: {format_minutes(sum(days.values()))}",
              f"Sessions: {count} | Active days: {len(days)} of {today.day}"]
+    if weekly_goal is not None:
+        length = monthrange(today.year, today.month)[1]
+        target = (weekly_goal * length + 6) // 7
+        left = target - sum(days.values())
+        progress = f"{format_minutes(left)} left" if left > 0 else "reached"
+        lines.append(f"Monthly goal: {format_minutes(target)} ({progress})")
     if previous_end:
         delta = sum(days.values()) - previous
         change = "No change" if delta == 0 else f"{format_minutes(abs(delta))} {'more' if delta > 0 else 'less'}"

@@ -31,6 +31,11 @@ class TestStudyTotals(unittest.TestCase):
         self.assertLess(text.index("Art"), text.index("Biology"))
         self.assertNotIn("Best day", monthly_report([], today))
 
+    def test_monthly_target_scales_to_leap_february_and_rounds_up(self):
+        day = date(2024, 2, 29)
+        self.assertIn("Monthly goal: 34 min (34 min left)", monthly_report([], day, 8))
+        self.assertIn("34 min (reached)", monthly_report([StudySession("Art", 35, day)], day, 8))
+
     def test_weekly_goal_pace_rounds_up_and_includes_today(self):
         monday = date(2026, 12, 14)
         self.assertIn("2 min/day", weekly_report([], monday, goal=8))

@@ -921,14 +921,17 @@ class FocusTimeApp:
                 self.history_view.set_message("Choose a .txt file outside the history folder.")
                 return
             with atomic_text_writer(path) as stream:
-                stream.write(monthly_report(self.sessions, date.today()) + "\n")
+                stream.write(self._monthly_report(self.sessions, date.today()) + "\n")
         except (OSError, ValueError):
             self.history_view.set_message("The monthly report could not be saved.")
         else:
             self.history_view.set_message(f"Saved monthly report to {path.name}.")
 
+    def _monthly_report(self, rows, today):
+        return monthly_report(rows, today, weekly_goal=self.preferences.weekly_goal)
+
     def show_monthly_report(self):
-        self._show_report("Monthly study report", monthly_report)
+        self._show_report("Monthly study report", self._monthly_report)
 
     def _show_report(self, title, report, subject=None):
         self.reload_history()

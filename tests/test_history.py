@@ -18,6 +18,18 @@ class TestStudyHistory(unittest.TestCase):
         self.folder = Path(folder.name)
         self.history = StudyHistory(self.folder)
 
+    def test_backup_preserves_previous_file_when_id_cannot_be_restored(self):
+        session = StudySession("Art", 10, date.today())
+        self.history.save("one", session)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "backup.json"
+            self.history.backup(path)
+            original = path.read_bytes()
+            self.history.save("x" * 201, session)
+            with self.assertRaises(ValueError):
+                self.history.backup(path)
+            self.assertEqual(path.read_bytes(), original)
+
     def test_backup_exports_saved_ids_and_rejects_the_history_folder(self):
         self.history.save("one", StudySession("Maths", 12, date.today()))
         with self.assertRaises(ValueError):

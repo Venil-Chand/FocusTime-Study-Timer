@@ -31,6 +31,18 @@ class TestStudyTotals(unittest.TestCase):
         self.assertLess(text.index("Art"), text.index("Biology"))
         self.assertNotIn("Best day", monthly_report([], today))
 
+    def test_top_weekday_combines_dates_and_shows_tied_totals_in_week_order(self):
+        rows = [StudySession("Art", minutes, date(2026, 12, day))
+                for day, minutes in [(7, 15), (14, 20), (8, 35), (16, 60)]]
+        report = monthly_report(rows, date(2026, 12, 15))
+        self.assertIn("Top weekday by total time: Monday, Tuesday (35 min)", report)
+        self.assertNotIn("Top weekday", monthly_report([], date.today()))
+
+    def test_monthly_target_scales_to_leap_february_and_rounds_up(self):
+        day = date(2024, 2, 29)
+        self.assertIn("Monthly goal: 34 min (34 min left)", monthly_report([], day, 8))
+        self.assertIn("34 min (reached)", monthly_report([StudySession("Art", 35, day)], day, 8))
+
     def test_weekly_goal_pace_rounds_up_and_includes_today(self):
         monday = date(2026, 12, 14)
         self.assertIn("2 min/day", weekly_report([], monday, goal=8))

@@ -8,7 +8,7 @@ FocusTime is a desktop dashboard built with CustomTkinter and Matplotlib. It kee
 
 ## History tools
 
-Use **Back up history** to save completed sessions as a JSON file outside the history folder. Keep this file private because it contains subject names and dates. **Restore history** previews the new and already saved session counts before confirmation. It adds missing records, skips exact matches and rejects conflicting IDs. Records and backups with duplicate JSON fields are rejected to avoid silently changing a session. If a write fails, retry with the same file. Restoring requires a filesystem supporting hard links, such as NTFS. Settings are stored separately.
+Use **Back up history** to save completed sessions as a JSON file outside the history folder. Before replacing a backup, FocusTime automatically checks session IDs against the restore rules. Keep this file private because it contains subject names and dates. **Restore history** previews the new and already saved session counts before confirmation. It adds missing records, skips exact matches and rejects conflicting IDs. Records and backups with duplicate JSON fields are rejected to avoid silently changing a session. If a write fails, retry with the same file. Restoring requires a filesystem supporting hard links, such as NTFS. Settings are stored separately.
 
 **Monthly report** shows month-to-date time, sessions, active days, the earliest highest-total day and the three most studied subjects. The comparison covers the previous month through the same day number or its last day, whichever comes first. **Save monthly report** writes the same summary to a UTF-8 text file outside the history folder. Review subject names before sharing.
 
@@ -56,7 +56,7 @@ Enter a subject or pick one of your three **Recent subjects**, then select **Sta
 
 While browsing another view, select the countdown at the top right to return to the timer. In Analytics, **Today** and **This month** return to the current period and keep your subject filter.
 
-The **Pomodoro cycle** card ticks off each finished session and highlights the one in progress. Under the timer, **Study streak** counts the days in a row with at least one completed session. It stays alive until the end of today, so studying yesterday keeps your streak while you have not studied yet today. A reminder appears when your streak needs a session today. **This week** runs from Monday. The all-subject weekly report shows the minutes still needed and the daily pace through Sunday, including today.
+The **Pomodoro cycle** card ticks off each finished session and highlights the one in progress. Under the timer, **Study streak** counts the days in a row with at least one completed session. It stays alive until the end of today, so studying yesterday keeps your streak while you have not studied yet today. A reminder appears when your streak needs a session today. **This week** runs from Monday. Monthly reports list the weekdays with the highest total study time, including ties. They scale your weekly goal to the calendar month, rounding up to whole minutes. The all-subject weekly report shows the minutes still needed and the daily pace through Sunday, including today.
 
 Open **Settings** to:
 

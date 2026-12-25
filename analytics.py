@@ -142,6 +142,13 @@ def monthly_report(sessions, today, weekly_goal=None):
         lines.append(f"{previous_start} to {previous_end}: {format_minutes(previous)}")
         lines.append(f"Change: {change}")
     if days:
+        by_weekday = Counter()
+        for day, minutes in days.items():
+            by_weekday[day.weekday()] += minutes
+        peak = max(by_weekday.values())
+        names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        leaders = ", ".join(name for index, name in enumerate(names) if by_weekday[index] == peak)
+        lines.append(f"Top weekday by total time: {leaders} ({format_minutes(peak)})")
         best = min(days, key=lambda day: (-days[day], day))
         lines.extend([f"Best day: {best.isoformat()} ({format_minutes(days[best])})",
                       "", "Top subjects"])

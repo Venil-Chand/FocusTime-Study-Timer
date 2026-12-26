@@ -94,23 +94,52 @@ class StudyHistory:
         seen.add(key.casefold())
         return target
 
-    def daily_snapshot(self, today):
+    def daily_snapshot(self, today, keep=0):
         """Publish one complete snapshot per local day without replacing any file."""
         from tempfile import TemporaryDirectory
 
+        if type(keep) is not int or keep not in (0, 7, 30):
+            raise ValueError("Invalid snapshot retention")
         folder = self.folder.parent / "daily-backups"
         folder.mkdir(mode=0o700, exist_ok=True)
-        if folder.resolve().parent != self.folder.parent.resolve():
+        if folder.resolve() != self.folder.parent.resolve() / "daily-backups":
             raise ValueError("Invalid snapshot directory")
         target = folder / f"FocusTime-{today.isoformat()}.json"
         if target.is_file() and not target.is_symlink():
             return
         with TemporaryDirectory(dir=folder) as staging:
             source = Path(staging) / "history.json"
-            self.backup(source)
+            self.backup(source, snapshot_day=today)
             target.hardlink_to(source)
+        if keep:
+            self._trim_snapshots(folder, today, keep)
 
-    def backup(self, path):
+    @staticmethod
+    def _trim_snapshots(folder, today, keep):
+        # Today's successful snapshot occupies the first slot. Never infer
+        # ownership from the filename alone or follow links to other files.
+        remaining = keep - 1
+        for path in sorted(folder.glob("FocusTime-????-??-??.json"), reverse=True):
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                day = date.fromisoformat(path.stem[len("FocusTime-"):])
+                if day >= today or path.name != f"FocusTime-{day.isoformat()}.json":
+                    continue
+                original = path.stat()
+                data = _read_json(path)
+            except (OSError, ValueError, RecursionError):
+                continue
+            if (not isinstance(data, dict) or data.get("format") != "FocusTime-history-1"
+                    or data.get("automatic_snapshot") != day.isoformat()
+                    or not isinstance(data.get("sessions"), list)):
+                continue
+            if remaining:
+                remaining -= 1
+            elif not path.is_symlink() and path.stat() == original:
+                path.unlink()
+
+    def backup(self, path, *, snapshot_day=None):
         """Export persisted sessions with stable IDs for repeatable imports."""
         if path.resolve().is_relative_to(self.folder.resolve()):
             raise ValueError("Choose a location outside the history folder.")
@@ -121,7 +150,10 @@ class StudyHistory:
         for row in rows:
             self._backup_target(row["id"], seen)
             row["subject"].encode("utf-8")
-        write_json(path, {"format": "FocusTime-history-1", "sessions": rows})
+        payload = {"format": "FocusTime-history-1", "sessions": rows}
+        if snapshot_day is not None:
+            payload["automatic_snapshot"] = snapshot_day.isoformat()
+        write_json(path, payload)
         return len(rows)
 
     def restore(self, path, *, confirm=None):

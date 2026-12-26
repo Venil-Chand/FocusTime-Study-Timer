@@ -20,6 +20,7 @@ class Preferences:
     auto_start_breaks: bool = False
     auto_start_study: bool = False
 
+    snapshots_to_keep: int = 0
     daily_backup: bool = False
     weekly_goal: int = 630
 
@@ -30,6 +31,8 @@ class Preferences:
         try:
             saved = json.loads(path.read_text(encoding="utf-8-sig"))
             preferences = cls(**saved)
+            if type(preferences.snapshots_to_keep) is not int or preferences.snapshots_to_keep not in (0, 7, 30):
+                raise ValueError("Invalid backup retention")
             if preferences.theme not in ("Dark", "Light"):
                 raise ValueError("Invalid theme")
             for value in (preferences.daily_goal, preferences.weekly_goal, preferences.study,

@@ -38,6 +38,11 @@ class TestStudyTotals(unittest.TestCase):
         self.assertIn("Top weekday by total time: Monday, Tuesday (35 min)", report)
         self.assertNotIn("Top weekday", monthly_report([], date.today()))
 
+    def test_consistency_counts_distinct_elapsed_days_only(self):
+        rows = [StudySession("Art", 10, date(2026, 3, day)) for day in (1, 1, 3, 5)]
+        self.assertIn("Study consistency: 50.0%", monthly_report(rows, date(2026, 3, 4)))
+        self.assertIn("Study consistency: 0.0%", monthly_report([], date.min))
+
     def test_monthly_target_scales_to_leap_february_and_rounds_up(self):
         day = date(2024, 2, 29)
         self.assertIn("Monthly goal: 34 min (34 min left)", monthly_report([], day, 8))

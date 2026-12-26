@@ -130,6 +130,7 @@ def monthly_report(sessions, today, weekly_goal=None):
     lines = [f"{start.isoformat()} to {today.isoformat()}",
              f"Month to date: {format_minutes(sum(days.values()))}",
              f"Sessions: {count} | Active days: {len(days)} of {today.day}"]
+    lines.append(f"Study consistency: {len(days) / today.day:.1%} of days so far")
     if weekly_goal is not None:
         length = monthrange(today.year, today.month)[1]
         target = (weekly_goal * length + 6) // 7

@@ -94,6 +94,22 @@ class StudyHistory:
         seen.add(key.casefold())
         return target
 
+    def daily_snapshot(self, today):
+        """Publish one complete snapshot per local day without replacing any file."""
+        from tempfile import TemporaryDirectory
+
+        folder = self.folder.parent / "daily-backups"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        if folder.resolve().parent != self.folder.parent.resolve():
+            raise ValueError("Invalid snapshot directory")
+        target = folder / f"FocusTime-{today.isoformat()}.json"
+        if target.is_file() and not target.is_symlink():
+            return
+        with TemporaryDirectory(dir=folder) as staging:
+            source = Path(staging) / "history.json"
+            self.backup(source)
+            target.hardlink_to(source)
+
     def backup(self, path):
         """Export persisted sessions with stable IDs for repeatable imports."""
         if path.resolve().is_relative_to(self.folder.resolve()):

@@ -20,6 +20,7 @@ class Preferences:
     auto_start_breaks: bool = False
     auto_start_study: bool = False
 
+    daily_backup: bool = False
     weekly_goal: int = 630
 
     @classmethod
@@ -37,7 +38,8 @@ class Preferences:
                     raise ValueError("Invalid duration")
                 float(value * 60)
             for value in (preferences.sound, preferences.bring_to_front,
-                          preferences.auto_start_breaks, preferences.auto_start_study):
+                          preferences.auto_start_breaks, preferences.auto_start_study,
+                          preferences.daily_backup):
                 if type(value) is not bool:
                     raise ValueError("Invalid switch setting")
         except FileNotFoundError:

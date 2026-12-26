@@ -803,6 +803,24 @@ class TestFocusTimeFeatures(AppTestCase):
         self.assertIn("Week to date: 15 min", info.call_args.args[1])
         self.assertEqual(self.app.analytics.filter.get(), "All Subjects")
 
+    def test_daily_backup_is_opt_in_and_preserves_first_snapshot(self):
+        folder = self.history.folder.parent / "daily-backups"
+        self.history.save("first", StudySession("Art", 15, date.today()))
+        self.app.reload_history()
+        self.assertFalse(folder.exists())
+        self.app.behaviour_switches["daily_backup"].toggle()
+        self.assertTrue(Preferences.load(self.settings_file)[0].daily_backup)
+        path = next(folder.glob("*.json"))
+        original = path.read_bytes()
+        self.history.save("second", StudySession("Art", 30, date.today()))
+        self.history.daily_snapshot(date.today())
+        self.assertEqual(path.read_bytes(), original)
+        tomorrow = date.today() + timedelta(days=1)
+        self.app.check_daily_backup(tomorrow)
+        self.assertEqual(len(list(folder.glob("*.json"))), 2)
+        restored = StudyHistory(folder.parent / "restored")
+        self.assertEqual(restored.restore(path), 1)
+
     def test_monthly_export_matches_dialog_and_protects_history(self):
         self.history.save("one", StudySession("Fran\u00e7ais", 20, date.today()))
         view = self.app.history_view

@@ -34,6 +34,7 @@ PRESETS = (
 BEHAVIOUR_SWITCHES = (
     ("sound", "Play a sound"),
     ("bring_to_front", "Bring FocusTime to the front"),
+    ("daily_backup", "Save a private daily history backup on this device"),
     ("auto_start_breaks", "Start breaks automatically"),
     ("auto_start_study", "Start the next study session automatically after a break"),
 )
@@ -66,6 +67,7 @@ class FocusTimeApp:
         self.removals = deque(maxlen=10)
         self.sessions = []
         self.history_error = False
+        self.backup_day = None
         self.loaded_on = None
         # Countdowns that reached 00:00 since the last refresh: "study" or "break".
         self.finished = []
@@ -481,6 +483,8 @@ class FocusTimeApp:
         enabled = bool(self.behaviour_switches[name].get())
         self.preferences = replace(self.preferences, **{name: enabled})
         self.behaviour_status.configure(text=self.save_preferences("Saved."))
+        if name == "daily_backup" and enabled:
+            self.check_daily_backup(date.today())
 
     def apply_goal(self):
         try:
@@ -774,6 +778,18 @@ class FocusTimeApp:
         self.reload_history()
         return True
 
+    def check_daily_backup(self, today):
+        if (not self.preferences.daily_backup or self.history is None or self.history_error
+                or self.pending_sessions or not self.sessions or self.backup_day == today):
+            return
+        try:
+            self.history.daily_snapshot(today)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            self.behaviour_status.configure(text="Daily backup failed. Check folder access.")
+            logger.warning("Daily history backup could not be saved")
+        else:
+            self.backup_day = today
+
     def reload_history(self):
         today = date.today()
         try:
@@ -797,6 +813,8 @@ class FocusTimeApp:
         self.recent_subjects.show(sessions, has_error, self.cycle.phase == "ready")
         self.analytics.set_sessions(sessions, has_error)
         self.history_view.show(sessions, has_error)
+
+        self.check_daily_backup(today)
 
     def update_daily_goal(self):
         today = date.today()

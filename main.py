@@ -353,6 +353,15 @@ class FocusTimeApp:
                 control.select()
             control.pack(anchor="w", padx=19, pady=4)
             self.behaviour_switches[name] = control
+        retention = {"Keep all daily backups": 0, "Keep latest 7 backups": 7, "Keep latest 30 backups": 30}
+
+        def select_retention(choice):
+            self.preferences = replace(self.preferences, snapshots_to_keep=retention[choice])
+            self.behaviour_status.configure(text=self.save_preferences("Applies at next daily backup."))
+
+        menu = ui.dropdown(behaviour, list(retention), select_retention, width=230)
+        menu.set(next(name for name, count in retention.items() if count == self.preferences.snapshots_to_keep))
+        menu.pack(anchor="w", padx=19, pady=4)
         self.behaviour_status = ui.label(behaviour, size=13, colour_pair=ui.MUTED)
         self.behaviour_status.pack(anchor="w", padx=19, pady=(2, 8))
 
@@ -783,7 +792,7 @@ class FocusTimeApp:
                 or self.pending_sessions or not self.sessions or self.backup_day == today):
             return
         try:
-            self.history.daily_snapshot(today)
+            self.history.daily_snapshot(today, keep=self.preferences.snapshots_to_keep)
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             self.behaviour_status.configure(text="Daily backup failed. Check folder access.")
             logger.warning("Daily history backup could not be saved")
@@ -985,8 +994,11 @@ class FocusTimeApp:
         if not name or self.history is None:
             return
 
-        def confirm(missing, existing):
-            preview = f"New sessions: {missing}\nAlready saved: {existing}\n\nAdd the new sessions?"
+        def confirm(missing, existing, minutes, first, last):
+            preview = f"New sessions: {missing}\nAlready saved: {existing}"
+            if missing:
+                preview += f"\nNew study time: {format_minutes(minutes)}\nDates: {first} to {last}"
+            preview += "\n\nAdd the new sessions?"
             return messagebox.askyesno("Restore history", preview, parent=self.root)
 
         try:

@@ -119,8 +119,11 @@ def monthly_report(sessions, today, weekly_goal=None):
         previous_start = previous_end.replace(day=1)
         previous_end = previous_end.replace(day=min(today.day, previous_end.day))
     days, subjects = Counter(), Counter()
+    year_days = Counter()
     count = 0
     for session in sessions:
+        if session.completed_on.year == today.year and session.completed_on <= today:
+            year_days[session.completed_on] += session.minutes
         if start <= session.completed_on <= today:
             days[session.completed_on] += session.minutes
             subjects[session.subject] += session.minutes
@@ -155,6 +158,8 @@ def monthly_report(sessions, today, weekly_goal=None):
                       "", "Top subjects"])
         for subject, minutes in ranked_subjects(subjects)[:3]:
             lines.append(f"{subject}: {format_minutes(minutes)}")
+    lines.extend(["", f"Year to date ({today.year}): {format_minutes(sum(year_days.values()))}",
+                  f"Study days this year: {len(year_days)}"])
     return "\n".join(lines)
 
 

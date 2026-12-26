@@ -143,8 +143,12 @@ class StudyHistory:
                 pending[target] = row
             elif previous != session or previous.session_id != key:
                 raise ValueError("Conflicting record")
-        if confirm is not None and not confirm(len(pending), len(seen) - len(pending)):
-            return None
+        if confirm is not None:
+            dates = [date.fromisoformat(row["completed_on"]) for row in pending.values()]
+            minutes = sum(row["minutes"] for row in pending.values())
+            if not confirm(len(pending), len(seen) - len(pending), minutes,
+                           min(dates, default=None), max(dates, default=None)):
+                return None
         self.folder.mkdir(parents=True, exist_ok=True)
         for target, row in pending.items():
             self._publish(target, row)

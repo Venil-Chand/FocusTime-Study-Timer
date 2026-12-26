@@ -850,6 +850,8 @@ class TestFocusTimeFeatures(AppTestCase):
                 patch("main.messagebox.askyesno", return_value=False) as confirm:
             self.app.restore_history()
         self.assertIn("New sessions: 1", confirm.call_args.args[1])
+        self.assertIn("New study time: 10 min", confirm.call_args.args[1])
+        self.assertIn(f"Dates: {date.today()} to {date.today()}", confirm.call_args.args[1])
         self.assertIn("Already saved: 1", confirm.call_args.args[1])
         self.assertFalse(self.history.record_path("two").exists())
 

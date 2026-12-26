@@ -985,8 +985,11 @@ class FocusTimeApp:
         if not name or self.history is None:
             return
 
-        def confirm(missing, existing):
-            preview = f"New sessions: {missing}\nAlready saved: {existing}\n\nAdd the new sessions?"
+        def confirm(missing, existing, minutes, first, last):
+            preview = f"New sessions: {missing}\nAlready saved: {existing}"
+            if missing:
+                preview += f"\nNew study time: {format_minutes(minutes)}\nDates: {first} to {last}"
+            preview += "\n\nAdd the new sessions?"
             return messagebox.askyesno("Restore history", preview, parent=self.root)
 
         try:

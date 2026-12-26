@@ -19,16 +19,17 @@ class TestStudyHistory(unittest.TestCase):
         self.history = StudyHistory(self.folder)
 
     def test_retention_only_trims_marked_snapshots_after_success(self):
-        self.history.save("one", StudySession("Art", 15, date.today()))
-        folder = self.folder.parent / "daily-backups"
+        history = StudyHistory(self.folder / "history")
+        history.save("one", StudySession("Art", 15, date.today()))
+        folder = self.folder / "daily-backups"
         for day in range(2, 10):
-            self.history.daily_snapshot(date(2026, 1, day))
+            history.daily_snapshot(date(2026, 1, day))
         self.assertEqual(len(list(folder.glob("*.json"))), 8)
         manual = folder / "FocusTime-2026-01-01.json"
-        self.history.backup(manual)
-        self.history.daily_snapshot(date(2026, 1, 9), keep=7)
+        history.backup(manual)
+        history.daily_snapshot(date(2026, 1, 9), keep=7)
         self.assertEqual(len(list(folder.glob("*.json"))), 9)
-        self.history.daily_snapshot(date(2026, 1, 10), keep=7)
+        history.daily_snapshot(date(2026, 1, 10), keep=7)
         self.assertTrue(manual.exists())
         self.assertFalse((folder / "FocusTime-2026-01-03.json").exists())
         self.assertTrue((folder / "FocusTime-2026-01-04.json").exists())

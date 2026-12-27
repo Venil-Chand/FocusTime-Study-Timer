@@ -1,5 +1,7 @@
 """Store completed study sessions as JSON in the user's home folder."""
 
+from collections import Counter
+from uuid import uuid4
 import csv
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -155,6 +157,45 @@ class StudyHistory:
             payload["automatic_snapshot"] = snapshot_day.isoformat()
         write_json(path, payload)
         return len(rows)
+
+    def import_csv(self, path, *, confirm):
+        """Validate a FocusTime CSV and match repeated sessions by occurrence."""
+        saved = Counter(self.load())
+        pending = []
+        matched = 0
+        try:
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                rows = csv.reader(stream, strict=True)
+                if next(rows, None) != ["Date", "Subject", "Minutes"]:
+                    raise ValueError("Expected Date, Subject, Minutes")
+                for raw_date, subject, minutes in rows:
+                    day = date.fromisoformat(raw_date)
+                    if (day.isoformat() != raw_date or day > date.today()
+                            or not minutes.isascii() or not minutes.isdecimal()
+                            or any(ord(c) < 32 for c in subject)):
+                        raise ValueError("Invalid session")
+                    # Undo only the spreadsheet guard applied by export_csv.
+                    if subject.startswith("'") and subject[1:].lstrip().startswith(("=", "+", "-", "@")):
+                        subject = subject[1:]
+                    session = StudySession(subject, int(minutes), day)
+                    if saved[session]:
+                        saved[session] -= 1
+                        matched += 1
+                    else:
+                        pending.append(session)
+        except csv.Error as error:
+            raise ValueError("Malformed CSV") from error
+        dates = [s.completed_on for s in pending]
+        if not confirm(len(pending), matched, sum(s.minutes for s in pending),
+                       min(dates, default=None), max(dates, default=None)):
+            return None
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for session in pending:
+            self._publish(self.record_path(uuid4().hex), {
+                "subject": session.subject, "minutes": session.minutes,
+                "completed_on": session.completed_on.isoformat(),
+            })
+        return len(pending)
 
     def restore(self, path, *, confirm=None):
         """Validate the entire backup before creating any missing records."""

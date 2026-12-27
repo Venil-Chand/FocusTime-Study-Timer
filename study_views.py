@@ -170,7 +170,7 @@ class HistoryView:
         tools = ctk.CTkFrame(overview, fg_color="transparent")
         tools.grid(row=4, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         self.backup_button = ui.button(tools, "Back up history", backup)
-        self.restore_button = ui.button(tools, "Restore history", restore)
+        self.restore_button = ui.button(tools, "Restore / CSV", restore)
         self.backup_button.pack(side="left")
 
         self.restore_button.pack(side="left", padx=(8, 0))

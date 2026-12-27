@@ -990,7 +990,8 @@ class FocusTimeApp:
                 self.history_view.set_message(f"Backed up {count} sessions.")
 
     def restore_history(self):
-        name = filedialog.askopenfilename(parent=self.root, filetypes=[("History backup", "*.json")])
+        name = filedialog.askopenfilename(parent=self.root, filetypes=[
+            ("History or CSV", "*.json *.csv"), ("History backup", "*.json"), ("Sessions", "*.csv")])
         if not name or self.history is None:
             return
 
@@ -1002,11 +1003,15 @@ class FocusTimeApp:
             return messagebox.askyesno("Restore history", preview, parent=self.root)
 
         try:
-            count = self.history.restore(Path(name), confirm=confirm)
+            path = Path(name)
+            if path.suffix.lower() == ".csv":
+                count = self.history.import_csv(path, confirm=confirm)
+            else:
+                count = self.history.restore(path, confirm=confirm)
             if count is None:
                 return
         except (ValueError, TypeError, KeyError, RecursionError):
-            message = "Invalid backup or conflicting session. Check your history and backup."
+            message = "Invalid backup, CSV or conflicting session. Check the file and retry."
         except OSError:
             message = "Restore interrupted. Check the folder and retry to add remaining sessions."
         else:

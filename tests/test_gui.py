@@ -840,6 +840,36 @@ class TestFocusTimeFeatures(AppTestCase):
             self.app.history_view.monthly_button.invoke()
         self.assertIn("Art: 25 min", info.call_args.args[1])
 
+    def test_study_calendar_sums_sessions_and_places_leap_day(self):
+        for key in ("one", "two"):
+            self.history.save(key, StudySession("Art", 20, date(2024, 2, 29)))
+        self.app.reload_history()
+        calendar = self.app.history_view.open_calendar()
+        try:
+            calendar.render("2024-02")
+            self.assertEqual(len(calendar.cells), 29)
+            self.assertEqual(calendar.cells[29].cget("text"), "29\n40")
+            self.assertEqual(int(calendar.cells[29].grid_info()["column"]), 3)
+            self.assertIn("40 min", calendar.summary.cget("text"))
+        finally:
+            calendar.destroy()
+
+    def test_csv_import_validates_before_writing_and_matches_repeated_rows(self):
+        path = self.settings_file.parent / "data.csv"
+        row = f'{date.today()},"Art, design",15\n'
+        valid = "Date,Subject,Minutes\n" + row * 2
+        path.write_text(valid + "bad,row,0", encoding="utf-8-sig")
+        with patch("main.filedialog.askopenfilename", return_value=str(path)), \
+                patch("main.messagebox.askyesno", return_value=True) as confirm:
+            self.app.restore_history()
+            confirm.assert_not_called()
+            self.assertFalse(self.history.load())
+            path.write_text(valid, encoding="utf-8-sig")
+            self.app.restore_history()
+            self.app.restore_history()
+            self.assertIn("Already saved: 2", confirm.call_args.args[1])
+            self.assertEqual([s.subject for s in self.history.load()], ["Art, design"] * 2)
+
     def test_restore_preview_can_cancel_before_writing(self):
         path = self.settings_file.parent / "backup.json"
         for key in ("one", "two"):

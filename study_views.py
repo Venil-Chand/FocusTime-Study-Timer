@@ -1,5 +1,6 @@
 """The daily goal card, progress tiles and saved-session history."""
 
+from calendar import monthrange
 from collections import Counter
 from datetime import date
 from itertools import groupby
@@ -137,6 +138,54 @@ class RecentSubjects(ctk.CTkFrame):
                 button.configure(state=state)
 
 
+class StudyCalendar(ctk.CTkToplevel):
+    """A snapshot of daily minutes, independent of the history search."""
+
+    def __init__(self, parent, sessions, today):
+        super().__init__(parent)
+        self.title("Study calendar")
+        self.transient(parent)
+        self.bind("<Escape>", lambda event: self.destroy())
+        self.totals = Counter()
+        for session in sessions:
+            if session.completed_on <= today:
+                self.totals[session.completed_on] += session.minutes
+        months = sorted({d.isoformat()[:7] for d in self.totals} | {today.isoformat()[:7]}, reverse=True)
+        self.month = ui.dropdown(self, months, self.render, width=150)
+        self.month.pack(pady=(12, 4))
+        self.summary = ui.label(self, size=13)
+        self.summary.pack()
+        self.grid_frame = ui.card(self)
+        self.grid_frame.pack(padx=12, pady=6)
+        ui.label(self, "Minutes per day   ·   1–29   /   30–59   /   60+", 12,
+                 colour_pair=ui.MUTED).pack(pady=(0, 8))
+        self.render(months[0])
+
+    def render(self, month):
+        for widget in self.grid_frame.winfo_children():
+            widget.destroy()
+        start = date.fromisoformat(month + "-01")
+        offset, length = monthrange(start.year, start.month)
+        for col, name in enumerate(("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")):
+            ui.label(self.grid_frame, name, 12, True, ui.MUTED).grid(row=0, column=col)
+        total = active = 0
+        self.cells = {}
+        for day in range(1, length + 1):
+            minutes = self.totals[start.replace(day=day)]
+            total += minutes
+            active += int(minutes > 0)
+            level = int(minutes > 0) + int(minutes >= 30) + int(minutes >= 60)
+            fill = (ui.FIELD, ui.SELECTED, ui.BREAK_SOFT, ui.ACCENT)[level]
+            ink = (ui.MUTED, ui.ACCENT, ui.BREAK, ui.ON_ACCENT)[level]
+            value = f"{day}\n{minutes}" if minutes else f"{day}\n–"
+            cell = ui.label(self.grid_frame, value, 12, bool(minutes), ink,
+                            fg_color=fill, corner_radius=7, width=48, height=39)
+            row, col = divmod(offset + day - 1, 7)
+            cell.grid(row=row + 1, column=col, padx=3, pady=2)
+            self.cells[day] = cell
+        self.summary.configure(text=f"{format_minutes(total)} · {plural(active, 'active day')}")
+
+
 class HistoryView:
     """Saved sessions grouped by day, with search, export and remove."""
 
@@ -170,10 +219,12 @@ class HistoryView:
         tools = ctk.CTkFrame(overview, fg_color="transparent")
         tools.grid(row=4, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         self.backup_button = ui.button(tools, "Back up history", backup)
-        self.restore_button = ui.button(tools, "Restore history", restore)
+        self.restore_button = ui.button(tools, "Restore / CSV", restore)
         self.backup_button.pack(side="left")
 
+        self.calendar_button = ui.button(tools, "Calendar", self.open_calendar, width=90)
         self.restore_button.pack(side="left", padx=(8, 0))
+        self.calendar_button.pack(side="left", padx=(8, 0))
         reports = ctk.CTkFrame(overview, fg_color="transparent")
         reports.grid(row=5, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         self.report_button = ui.button(reports, "Weekly report", report)
@@ -229,6 +280,12 @@ class HistoryView:
         self.body.grid_columnconfigure(0, weight=1)
         self.widgets = []
         self.entries = []
+
+    def open_calendar(self):
+        if self.has_error:
+            self.set_message("History unavailable. Check your saved records.")
+            return
+        return StudyCalendar(self.root, self.sessions, date.today())
 
     def show(self, sessions, has_error):
         self.sessions = sessions

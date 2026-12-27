@@ -138,7 +138,7 @@ class RecentSubjects(ctk.CTkFrame):
                 button.configure(state=state)
 
 
-class StudyCalendar(ctk.CTkToplevel):
+class StudyCalendar(tk.Toplevel):
     """A snapshot of daily minutes, independent of the history search."""
 
     def __init__(self, parent, sessions, today):
@@ -151,13 +151,17 @@ class StudyCalendar(ctk.CTkToplevel):
             if session.completed_on <= today:
                 self.totals[session.completed_on] += session.minutes
         months = sorted({d.isoformat()[:7] for d in self.totals} | {today.isoformat()[:7]}, reverse=True)
-        self.month = ui.dropdown(self, months, self.render, width=150)
+        # Use a native window so rapid close cannot leave delayed CTk title-bar
+        # callbacks behind. The content still follows the application theme.
+        body = ctk.CTkFrame(self, fg_color=ui.BACKGROUND, corner_radius=0)
+        body.pack(fill="both", expand=True)
+        self.month = ui.dropdown(body, months, self.render, width=150)
         self.month.pack(pady=(12, 4))
-        self.summary = ui.label(self, size=13)
+        self.summary = ui.label(body, size=13)
         self.summary.pack()
-        self.grid_frame = ui.card(self)
+        self.grid_frame = ui.card(body)
         self.grid_frame.pack(padx=12, pady=6)
-        ui.label(self, "Minutes per day   ·   1–29   /   30–59   /   60+", 12,
+        ui.label(body, "Minutes per day   ·   1–29   /   30–59   /   60+", 12,
                  colour_pair=ui.MUTED).pack(pady=(0, 8))
         self.render(months[0])
 

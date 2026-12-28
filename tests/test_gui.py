@@ -840,6 +840,25 @@ class TestFocusTimeFeatures(AppTestCase):
             self.app.history_view.monthly_button.invoke()
         self.assertIn("Art: 25 min", info.call_args.args[1])
 
+    def test_calendar_png_uses_selected_month_and_subject(self):
+        from PIL import Image
+
+        self.history.save("one", StudySession("Art", 65, date(2024, 2, 29)))
+        self.history.save("two", StudySession("Math", 10, date(2024, 2, 29)))
+        self.app.reload_history()
+        calendar = self.app.history_view.open_calendar()
+        path = self.settings_file.parent / "calendar.png"
+        try:
+            calendar.subject.set("Subject: Math")
+            calendar.render("2024-02")
+            with patch("study_views.filedialog.asksaveasfilename", return_value=str(path)):
+                calendar.export_png()
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (1120, 920))
+                self.assertEqual(image.getpixel((42 + 3 * 148 + 80, 194 + 4 * 110 + 20)), (234, 229, 255))
+        finally:
+            calendar.destroy()
+
     def test_calendar_subject_is_exact_and_independent_of_history(self):
         for key, name in enumerate(("Art", "Art history", "All subjects")):
             self.history.save(str(key), StudySession(name, 10, date.today()))

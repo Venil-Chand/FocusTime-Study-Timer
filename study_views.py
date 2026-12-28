@@ -3,6 +3,9 @@
 from calendar import monthrange
 from collections import Counter
 from datetime import date
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from tkinter import filedialog, messagebox
 from itertools import groupby
 import tkinter as tk
 
@@ -173,7 +176,73 @@ class StudyCalendar(tk.Toplevel):
         self.grid_frame.pack(padx=12, pady=6)
         ui.label(body, "Minutes per day   ·   1–29   /   30–59   /   60+", 12,
                  colour_pair=ui.MUTED).pack(pady=(0, 8))
+        ui.button(body, "Save PNG", self.export_png, height=32).pack(pady=(0, 10))
         self.render(months[0])
+
+    def export_png(self):
+        name = filedialog.asksaveasfilename(parent=self, defaultextension=".png",
+                                            initialfile=f"FocusTime-{self.month.get()}.png",
+                                            filetypes=[("PNG image", "*.png")])
+        if not name:
+            return
+        target = Path(name)
+        try:
+            if target.suffix.lower() != ".png":
+                raise ValueError("Expected PNG")
+            image = self.calendar_image()
+            with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+            try:
+                image.save(temporary, format="PNG")
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
+        except (ValueError, OSError):
+            messagebox.showerror("Calendar", "Choose a writable PNG file.", parent=self)
+
+    def calendar_image(self):
+        """Render a full-size calendar independently of screen scaling."""
+        from matplotlib.font_manager import findfont
+        from PIL import Image, ImageDraw, ImageFont
+
+        month = self.month.get()
+        start = date.fromisoformat(month + "-01")
+        offset, length = monthrange(start.year, start.month)
+        subject = self.subject.get()
+        totals = self.options[subject]
+        image = Image.new("RGB", (1120, 920), "#ffffff")
+        draw = ImageDraw.Draw(image)
+        font = findfont("DejaVu Sans")
+        small = ImageFont.truetype(font, 22)
+        large = ImageFont.truetype(font, 34)
+        ink = "#20243f"
+        draw.text((42, 32), f"FocusTime  /  {month}", font=large, fill=ink)
+        draw.text((1076, 32), self.summary.cget("text"), font=small, fill=ink, anchor="ra")
+        label = " ".join(subject.split())
+        if len(label) > 64:
+            label = label[:63] + "…"
+        while draw.textlength(label, font=small) > 1000:
+            label = label[:-2] + "…"
+        draw.text((42, 89), label, font=small, fill="#5140bf")
+        for col, name in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            draw.text((116 + col * 148, 164), name, anchor="mm", font=small, fill=ink)
+        for day in range(1, length + 1):
+            row, col = divmod(offset + day - 1, 7)
+            x, y = 42 + col * 148, 194 + row * 110
+            minutes = totals[start.replace(day=day)]
+            level = self.intensity(minutes)
+            fill = (ui.FIELD, ui.SELECTED, ui.BREAK_SOFT, ui.ACCENT)[level][0]
+            colour = "#ffffff" if level == 3 else ink
+            draw.rounded_rectangle((x, y, x + 138, y + 100), radius=14, fill=fill)
+            draw.text((x + 12, y + 8), str(day), font=small, fill=colour)
+            if minutes:
+                draw.text((x + 69, y + 66), str(minutes), anchor="mm", font=large, fill=colour)
+        draw.text((42, 870), "Minutes per day    /    1–29     30–59     60+", font=small, fill=ink)
+        return image
+
+    @staticmethod
+    def intensity(minutes):
+        return int(minutes > 0) + int(minutes >= 30) + int(minutes >= 60)
 
     def render(self, month):
         for widget in self.grid_frame.winfo_children():
@@ -190,7 +259,7 @@ class StudyCalendar(tk.Toplevel):
             minutes = totals[start.replace(day=day)]
             total += minutes
             active += int(minutes > 0)
-            level = int(minutes > 0) + int(minutes >= 30) + int(minutes >= 60)
+            level = self.intensity(minutes)
             fill = (ui.FIELD, ui.SELECTED, ui.BREAK_SOFT, ui.ACCENT)[level]
             ink = (ui.MUTED, ui.ACCENT, ui.BREAK, ui.ON_ACCENT)[level]
             value = f"{day}\n{minutes}" if minutes else f"{day}\n–"

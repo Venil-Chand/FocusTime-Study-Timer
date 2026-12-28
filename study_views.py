@@ -147,16 +147,26 @@ class StudyCalendar(tk.Toplevel):
         self.transient(parent)
         self.bind("<Escape>", lambda event: self.destroy())
         self.totals = Counter()
+        self.by_subject = {}
         for session in sessions:
             if session.completed_on <= today:
                 self.totals[session.completed_on] += session.minutes
+                self.by_subject.setdefault(session.subject, Counter())[session.completed_on] += session.minutes
         months = sorted({d.isoformat()[:7] for d in self.totals} | {today.isoformat()[:7]}, reverse=True)
         # Use a native window so rapid close cannot leave delayed CTk title-bar
         # callbacks behind. The content still follows the application theme.
         body = ctk.CTkFrame(self, fg_color=ui.BACKGROUND, corner_radius=0)
         body.pack(fill="both", expand=True)
-        self.month = ui.dropdown(body, months, self.render, width=150)
-        self.month.pack(pady=(12, 4))
+        controls = ctk.CTkFrame(body, fg_color="transparent")
+        controls.pack(pady=(12, 4))
+        self.month = ui.dropdown(controls, months, self.render, width=125)
+        self.month.pack(side="left", padx=4)
+        self.options = {"All subjects": self.totals}
+        for name in sorted(self.by_subject, key=str.casefold):
+            self.options[f"Subject: {name}"] = self.by_subject[name]
+        self.subject = ui.dropdown(controls, list(self.options), lambda _: self.render(self.month.get()),
+                                   width=225, dynamic_resizing=False)
+        self.subject.pack(side="left", padx=4)
         self.summary = ui.label(body, size=13)
         self.summary.pack()
         self.grid_frame = ui.card(body)
@@ -168,6 +178,8 @@ class StudyCalendar(tk.Toplevel):
     def render(self, month):
         for widget in self.grid_frame.winfo_children():
             widget.destroy()
+        self.month.set(month)
+        totals = self.options[self.subject.get()]
         start = date.fromisoformat(month + "-01")
         offset, length = monthrange(start.year, start.month)
         for col, name in enumerate(("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")):
@@ -175,7 +187,7 @@ class StudyCalendar(tk.Toplevel):
         total = active = 0
         self.cells = {}
         for day in range(1, length + 1):
-            minutes = self.totals[start.replace(day=day)]
+            minutes = totals[start.replace(day=day)]
             total += minutes
             active += int(minutes > 0)
             level = int(minutes > 0) + int(minutes >= 30) + int(minutes >= 60)

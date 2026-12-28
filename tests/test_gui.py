@@ -840,6 +840,21 @@ class TestFocusTimeFeatures(AppTestCase):
             self.app.history_view.monthly_button.invoke()
         self.assertIn("Art: 25 min", info.call_args.args[1])
 
+    def test_calendar_subject_is_exact_and_independent_of_history(self):
+        for key, name in enumerate(("Art", "Art history", "All subjects")):
+            self.history.save(str(key), StudySession(name, 10, date.today()))
+        self.app.reload_history()
+        view = self.app.history_view
+        calendar = view.open_calendar()
+        try:
+            for choice, minutes in [("Subject: Art", 10), ("Subject: All subjects", 10), ("All subjects", 30)]:
+                calendar.subject.set(choice)
+                calendar.render(calendar.month.get())
+                self.assertIn(f"{minutes} min", calendar.summary.cget("text"))
+                self.assertEqual(view.query, "")
+        finally:
+            calendar.destroy()
+
     def test_study_calendar_sums_sessions_and_places_leap_day(self):
         for key in ("one", "two"):
             self.history.save(key, StudySession("Art", 20, date(2024, 2, 29)))

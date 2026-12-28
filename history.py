@@ -55,6 +55,10 @@ def _read_session(path):
                         date.fromisoformat(data["completed_on"]), session_id=path.stem)
 
 
+class CsvImportError(ValueError):
+    """A safe import diagnostic without private session values."""
+
+
 class StudyHistory:
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -163,17 +167,33 @@ class StudyHistory:
         saved = Counter(self.load())
         pending = []
         matched = 0
+        line = 1
         try:
             with path.open(encoding="utf-8-sig", newline="") as stream:
                 rows = csv.reader(stream, strict=True)
                 if next(rows, None) != ["Date", "Subject", "Minutes"]:
-                    raise ValueError("Expected Date, Subject, Minutes")
-                for raw_date, subject, minutes in rows:
-                    day = date.fromisoformat(raw_date)
-                    if (day.isoformat() != raw_date or day > date.today()
-                            or not minutes.isascii() or not minutes.isdecimal()
-                            or any(ord(c) < 32 for c in subject)):
-                        raise ValueError("Invalid session")
+                    raise CsvImportError("CSV row 1: expected Date,Subject,Minutes.")
+                while True:
+                    line = rows.line_num + 1
+                    row = next(rows, None)
+                    if row is None:
+                        break
+                    if len(row) != 3:
+                        raise CsvImportError(f"CSV row {line}: expected three columns.")
+                    raw_date, subject, minutes = row
+                    try:
+                        day = date.fromisoformat(raw_date)
+                        if day.isoformat() != raw_date or day > date.today():
+                            raise ValueError
+                    except ValueError as error:
+                        raise CsvImportError(f"CSV row {line}: use YYYY-MM-DD through today.") from error
+                    if not subject.strip() or any(ord(c) < 32 for c in subject):
+                        raise CsvImportError(f"CSV row {line}: enter a single-line subject.")
+                    try:
+                        if not minutes.isascii() or not minutes.isdecimal() or int(minutes) < 1:
+                            raise ValueError
+                    except ValueError as error:
+                        raise CsvImportError(f"CSV row {line}: use positive whole minutes.") from error
                     # Undo only the spreadsheet guard applied by export_csv.
                     if subject.startswith("'") and subject[1:].lstrip().startswith(("=", "+", "-", "@")):
                         subject = subject[1:]
@@ -183,8 +203,10 @@ class StudyHistory:
                         matched += 1
                     else:
                         pending.append(session)
+        except UnicodeDecodeError as error:
+            raise CsvImportError("Save the CSV file as UTF-8.") from error
         except csv.Error as error:
-            raise ValueError("Malformed CSV") from error
+            raise CsvImportError(f"CSV row {line}: check quoting and field lengths.") from error
         dates = [s.completed_on for s in pending]
         if not confirm(len(pending), matched, sum(s.minutes for s in pending),
                        min(dates, default=None), max(dates, default=None)):

@@ -13,7 +13,7 @@ import customtkinter as ctk
 from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report
 import diagnostics
 from diagnostics import describe, get_logger
-from history import StudyHistory, StudySession, atomic_text_writer, export_csv, write_json
+from history import CsvImportError, StudyHistory, StudySession, atomic_text_writer, export_csv, write_json
 from pomodoro import PomodoroCycle, parse_minutes
 from preferences import Preferences
 from study_views import DailyGoalCard, HistoryView, ProgressStats, RecentSubjects
@@ -1010,6 +1010,8 @@ class FocusTimeApp:
                 count = self.history.restore(path, confirm=confirm)
             if count is None:
                 return
+        except CsvImportError as error:
+            message = str(error)
         except (ValueError, TypeError, KeyError, RecursionError):
             message = "Invalid backup, CSV or conflicting session. Check the file and retry."
         except OSError:

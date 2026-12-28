@@ -869,6 +869,20 @@ class TestFocusTimeFeatures(AppTestCase):
         finally:
             calendar.destroy()
 
+    def test_csv_diagnostics_report_line_and_field_without_private_data(self):
+        path = self.settings_file.parent / "invalid.csv"
+        for row, hint in [("bad,Private,3", "YYYY-MM-DD"), ("2001-01-01,Private,0", "minutes"),
+                          ("2001-01-01,,5", "subject"), ("Private", "columns")]:
+            path.write_text("Date,Subject,Minutes\n2001-01-01,Art,5\n" + row, encoding="utf8")
+            with patch("main.filedialog.askopenfilename", return_value=str(path)), \
+                    patch.object(self.app.history_view, "set_message") as message:
+                self.app.restore_history()
+            diagnostic = message.call_args.args[0]
+            self.assertIn("CSV row 3", diagnostic)
+            self.assertIn(hint, diagnostic)
+            self.assertNotIn("Private", diagnostic)
+            self.assertFalse(self.history.load())
+
     def test_csv_import_validates_before_writing_and_matches_repeated_rows(self):
         path = self.settings_file.parent / "data.csv"
         row = f'{date.today()},"Art, design",15\n'

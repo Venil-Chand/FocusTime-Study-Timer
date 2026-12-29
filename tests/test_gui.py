@@ -859,6 +859,22 @@ class TestFocusTimeFeatures(AppTestCase):
         finally:
             calendar.destroy()
 
+    def test_calendar_comparison_respects_subject_and_current_month_cutoff(self):
+        from study_views import StudyCalendar
+
+        rows = [StudySession("Art", 10, date(2025, 12, 3)),
+                StudySession("Art", 60, date(2025, 12, 4)),
+                StudySession("Math", 30, date(2025, 12, 2)),
+                StudySession("Art", 20, date(2026, 1, 1))]
+        calendar = StudyCalendar(self.root, rows, date(2026, 1, 3))
+        try:
+            self.assertIn("20 min less", calendar.comparison.cget("text"))
+            calendar.subject.set("Subject: Art")
+            calendar.render("2026-01")
+            self.assertIn("10 min more", calendar.comparison.cget("text"))
+        finally:
+            calendar.destroy()
+
     def test_calendar_subject_is_exact_and_independent_of_history(self):
         for key, name in enumerate(("Art", "Art history", "All subjects")):
             self.history.save(str(key), StudySession(name, 10, date.today()))

@@ -146,6 +146,7 @@ class StudyCalendar(tk.Toplevel):
 
     def __init__(self, parent, sessions, today):
         super().__init__(parent)
+        self.today = today
         self.title("Study calendar")
         self.transient(parent)
         self.bind("<Escape>", lambda event: self.destroy())
@@ -172,6 +173,8 @@ class StudyCalendar(tk.Toplevel):
         self.subject.pack(side="left", padx=4)
         self.summary = ui.label(body, size=13)
         self.summary.pack()
+        self.comparison = ui.label(body, size=12, colour_pair=ui.MUTED)
+        self.comparison.pack()
         self.grid_frame = ui.card(body)
         self.grid_frame.pack(padx=12, pady=6)
         ui.label(body, "Minutes per day   ·   1–29   /   30–59   /   60+", 12,
@@ -268,6 +271,15 @@ class StudyCalendar(tk.Toplevel):
             row, col = divmod(offset + day - 1, 7)
             cell.grid(row=row + 1, column=col, padx=3, pady=2)
             self.cells[day] = cell
+        comparison = ""
+        if start > date.min:
+            previous = date.fromordinal(start.toordinal() - 1)
+            cutoff = min(self.today.day, previous.day) if start == self.today.replace(day=1) else previous.day
+            prior = sum(totals[previous.replace(day=n)] for n in range(1, cutoff + 1))
+            delta = total - prior
+            change = "No change" if not delta else f"{format_minutes(abs(delta))} {'more' if delta > 0 else 'less'}"
+            comparison = f"{previous:%b %Y} (1–{cutoff}): {format_minutes(prior)} · {change}"
+        self.comparison.configure(text=comparison)
         self.summary.configure(text=f"{format_minutes(total)} · {plural(active, 'active day')}")
 
 
@@ -276,7 +288,7 @@ class HistoryView:
 
     PAGE_SIZE = 50
 
-    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month, edit_session):
+    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month, edit_session, export_year):
         self.sessions = []
         self.has_error = False
         self.edit_session = edit_session
@@ -324,6 +336,8 @@ class HistoryView:
         self.monthly_button.pack(side="left")
         self.export_month_button = ui.button(monthly_tools, "Save monthly report", export_month)
         self.export_month_button.pack(side="left", padx=(8, 0))
+        self.export_year_button = ui.button(monthly_tools, "Save year", export_year, width=96)
+        self.export_year_button.pack(side="left", padx=(8, 0))
         self.undo_button = ui.button(overview, "Undo removal", undo)
         self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
                                 justify="left", wraplength=480)

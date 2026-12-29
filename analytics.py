@@ -110,6 +110,28 @@ def week_totals(sessions, today):
     return this_week, last_week
 
 
+def yearly_report(sessions, today):
+    """Summarize the current calendar year through today, including inactive months."""
+    minutes = Counter()
+    sessions_per_month = Counter()
+    days = Counter()
+    for session in sessions:
+        day = session.completed_on
+        if day.year == today.year and day <= today:
+            minutes[day.month] += session.minutes
+            sessions_per_month[day.month] += 1
+            days[day] += 1
+    active = Counter(day.month for day in days)
+    lines = [f"FocusTime | {today.year:04d}-01-01 to {today.isoformat()}",
+             f"Study time: {format_minutes(sum(minutes.values()))}",
+             f"Sessions: {sum(sessions_per_month.values())} | Active days: {len(days)}",
+             "", "Month | Study time | Sessions | Active days"]
+    for month in range(1, today.month + 1):
+        lines.append(f"{today.year:04d}-{month:02d} | {format_minutes(minutes[month])} | "
+                     f"{sessions_per_month[month]} | {active[month]}")
+    return "\n".join(lines)
+
+
 def monthly_report(sessions, today, weekly_goal=None):
     """Summarize the current month through today, excluding future records."""
     start = today.replace(day=1)

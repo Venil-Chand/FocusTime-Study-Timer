@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import customtkinter as ctk
 
-from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report
+from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report, yearly_report
 import diagnostics
 from diagnostics import describe, get_logger
 from history import CsvImportError, StudyHistory, StudySession, atomic_text_writer, export_csv, write_json
@@ -92,7 +92,7 @@ class FocusTimeApp:
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
                                         self.remove_session, self.export_history, self.backup_history,
                                         self.restore_history, self.show_weekly_report, self.undo_remove,
-                                        self.show_monthly_report, self.export_monthly_report, self.edit_session)
+                                        self.show_monthly_report, self.export_monthly_report, self.edit_session, self.export_yearly_report)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -931,8 +931,15 @@ class FocusTimeApp:
         self._show_report("Weekly study report", report, subject)
 
     def export_monthly_report(self):
+        self._export_report("monthly", "%Y-%m", self._monthly_report)
+
+    def export_yearly_report(self):
+        self._export_report("yearly", "%Y", yearly_report)
+
+    def _export_report(self, period, pattern, report):
+        today = date.today()
         name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".txt",
-                                           initialfile=f"FocusTime-{date.today():%Y-%m}.txt",
+                                           initialfile=f"FocusTime-{today.strftime(pattern)}.txt",
                                            filetypes=[("Text report", "*.txt")])
         if not name:
             return
@@ -948,11 +955,11 @@ class FocusTimeApp:
                 self.history_view.set_message("Choose a .txt file outside the history folder.")
                 return
             with atomic_text_writer(path) as stream:
-                stream.write(self._monthly_report(self.sessions, date.today()) + "\n")
+                stream.write(report(self.sessions, today) + "\n")
         except (OSError, ValueError):
-            self.history_view.set_message("The monthly report could not be saved.")
+            self.history_view.set_message(f"The {period} report could not be saved.")
         else:
-            self.history_view.set_message(f"Saved monthly report to {path.name}.")
+            self.history_view.set_message(f"Saved {period} report to {path.name}.")
 
     def _monthly_report(self, rows, today):
         return monthly_report(rows, today, weekly_goal=self.preferences.weekly_goal)

@@ -821,6 +821,20 @@ class TestFocusTimeFeatures(AppTestCase):
         restored = StudyHistory(folder.parent / "restored")
         self.assertEqual(restored.restore(path), 1)
 
+    def test_yearly_export_includes_empty_months_and_excludes_outside_dates(self):
+        from analytics import yearly_report
+
+        rows = [StudySession("A", 10, day) for day in
+                (date(2025, 12, 31), date(2026, 1, 2), date(2026, 1, 2), date(2026, 3, 5))]
+        report = yearly_report(iter(rows), date(2026, 3, 4))
+        self.assertIn("Sessions: 2 | Active days: 1", report)
+        self.assertIn("2026-02 | 0 min | 0 | 0", report)
+        path = self.settings_file.parent / "year.txt"
+        self.history.save("one", StudySession("Art", 25, date.today()))
+        with patch("main.filedialog.asksaveasfilename", return_value=str(path)):
+            self.app.history_view.export_year_button.invoke()
+        self.assertIn("Study time: 25 min", path.read_text(encoding="utf8"))
+
     def test_monthly_export_matches_dialog_and_protects_history(self):
         self.history.save("one", StudySession("Fran\u00e7ais", 20, date.today()))
         view = self.app.history_view

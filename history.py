@@ -59,6 +59,12 @@ class CsvImportError(ValueError):
     """A safe import diagnostic without private session values."""
 
 
+def _snapshot_identity(info):
+    """Reading may change access time. Preserve identity and modification checks."""
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_uid,
+            info.st_gid, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 class StudyHistory:
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -120,8 +126,7 @@ class StudyHistory:
         if keep:
             self._trim_snapshots(folder, today, keep)
 
-    @staticmethod
-    def _trim_snapshots(folder, today, keep):
+    def _trim_snapshots(self, folder, today, keep):
         # Today's successful snapshot occupies the first slot. Never infer
         # ownership from the filename alone or follow links to other files.
         remaining = keep - 1
@@ -140,9 +145,15 @@ class StudyHistory:
                     or data.get("automatic_snapshot") != day.isoformat()
                     or not isinstance(data.get("sessions"), list)):
                 continue
+            try:
+                for _ in self._validated_rows(data["sessions"]):
+                    pass
+            except (ValueError, TypeError, KeyError, RecursionError):
+                # A damaged snapshot must never displace a usable restore point.
+                continue
             if remaining:
                 remaining -= 1
-            elif not path.is_symlink() and path.stat() == original:
+            elif not path.is_symlink() and _snapshot_identity(path.stat()) == _snapshot_identity(original):
                 path.unlink()
 
     def backup(self, path, *, snapshot_day=None):
@@ -219,6 +230,16 @@ class StudyHistory:
             })
         return len(pending)
 
+    def _validated_rows(self, rows):
+        """Apply the same ID and session checks to retention and restore."""
+        seen = set()
+        for row in rows:
+            key = row["id"]
+            target = self._backup_target(key, seen)
+            session = StudySession(row["subject"], row["minutes"], date.fromisoformat(row["completed_on"]))
+            session.subject.encode("utf-8")
+            yield target, row, session
+
     def restore(self, path, *, confirm=None):
         """Validate the entire backup before creating any missing records."""
         data = _read_json(path)
@@ -227,12 +248,8 @@ class StudyHistory:
             raise ValueError("Invalid history backup")
         existing = {s.session_id.casefold(): s for s in self.load()}
         pending = {}
-        seen = set()
-        for row in data["sessions"]:
+        for target, row, session in self._validated_rows(data["sessions"]):
             key = row["id"]
-            target = self._backup_target(key, seen)
-            session = StudySession(row["subject"], row["minutes"], date.fromisoformat(row["completed_on"]))
-            session.subject.encode("utf-8")
             previous = existing.get(key.casefold())
             if previous is None:
                 pending[target] = row
@@ -241,7 +258,7 @@ class StudyHistory:
         if confirm is not None:
             dates = [date.fromisoformat(row["completed_on"]) for row in pending.values()]
             minutes = sum(row["minutes"] for row in pending.values())
-            if not confirm(len(pending), len(seen) - len(pending), minutes,
+            if not confirm(len(pending), len(data["sessions"]) - len(pending), minutes,
                            min(dates, default=None), max(dates, default=None)):
                 return None
         self.folder.mkdir(parents=True, exist_ok=True)

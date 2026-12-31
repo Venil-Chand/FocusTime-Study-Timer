@@ -107,6 +107,29 @@ class TestStudyHistory(unittest.TestCase):
             self.assertEqual(self.history.backup(path), 1)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["sessions"][0]["id"], "one")
 
+    def test_checksum_detects_valid_looking_edits_before_confirmation(self):
+        from unittest.mock import Mock
+
+        self.history.save("one", StudySession("Art", 12, date.today()))
+        with TemporaryDirectory() as dest:
+            path = Path(dest) / "backup.json"
+            self.history.backup(path)
+            data = json.loads(path.read_text(encoding="utf8"))
+            self.history.delete("one")
+            data["sessions"][0]["minutes"] = 13
+            confirm = Mock()
+            for key in ("changed", "missing"):
+                if key == "missing":
+                    del data["sha256"]
+                path.write_text(json.dumps(data), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    self.history.restore(path, confirm=confirm)
+            confirm.assert_not_called()
+            self.assertEqual(self.history.load(), [])
+            data["format"] = "FocusTime-history-1"
+            path.write_text(json.dumps(data), encoding="utf8")
+            self.assertEqual(self.history.restore(path), 1)
+
     def test_restore_rejects_nonportable_names_before_writing(self):
         row = {"subject": "Math", "minutes": 25, "completed_on": "2026-12-18"}
         with TemporaryDirectory() as folder:

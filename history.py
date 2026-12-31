@@ -2,6 +2,7 @@
 
 from collections import Counter
 from uuid import uuid4
+import hashlib
 import csv
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -57,6 +58,20 @@ def _read_session(path):
 
 class CsvImportError(ValueError):
     """A safe import diagnostic without private session values."""
+
+
+def _backup_checksum(data):
+    payload = {key: value for key, value in data.items() if key != "sha256"}
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("ascii")).hexdigest()
+
+
+def _valid_backup(data):
+    if not isinstance(data, dict) or not isinstance(data.get("sessions"), list):
+        return False
+    if data.get("format") == "FocusTime-history-1":
+        return "sha256" not in data
+    return data.get("format") == "FocusTime-history-2" and data.get("sha256") == _backup_checksum(data)
 
 
 def _snapshot_identity(info):
@@ -141,11 +156,9 @@ class StudyHistory:
                 data = _read_json(path)
             except (OSError, ValueError, RecursionError):
                 continue
-            if (not isinstance(data, dict) or data.get("format") != "FocusTime-history-1"
-                    or data.get("automatic_snapshot") != day.isoformat()
-                    or not isinstance(data.get("sessions"), list)):
-                continue
             try:
+                if not _valid_backup(data) or data.get("automatic_snapshot") != day.isoformat():
+                    continue
                 for _ in self._validated_rows(data["sessions"]):
                     pass
             except (ValueError, TypeError, KeyError, RecursionError):
@@ -167,9 +180,10 @@ class StudyHistory:
         for row in rows:
             self._backup_target(row["id"], seen)
             row["subject"].encode("utf-8")
-        payload = {"format": "FocusTime-history-1", "sessions": rows}
+        payload = {"format": "FocusTime-history-2", "sessions": rows}
         if snapshot_day is not None:
             payload["automatic_snapshot"] = snapshot_day.isoformat()
+        payload["sha256"] = _backup_checksum(payload)
         write_json(path, payload)
         return len(rows)
 
@@ -243,8 +257,7 @@ class StudyHistory:
     def restore(self, path, *, confirm=None):
         """Validate the entire backup before creating any missing records."""
         data = _read_json(path)
-        if (not isinstance(data, dict) or data.get("format") != "FocusTime-history-1"
-                or not isinstance(data.get("sessions"), list)):
+        if not _valid_backup(data):
             raise ValueError("Invalid history backup")
         existing = {s.session_id.casefold(): s for s in self.load()}
         pending = {}

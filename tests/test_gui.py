@@ -873,6 +873,22 @@ class TestFocusTimeFeatures(AppTestCase):
         finally:
             calendar.destroy()
 
+    def test_calendar_shortcuts_skip_gaps_and_preserve_subject(self):
+        from study_views import StudyCalendar
+
+        calendar = StudyCalendar(self.root, [StudySession("Art", 20, date(2025, 10, 1))], date(2026, 1, 1))
+        try:
+            calendar.subject.set("Subject: Art")
+            for key in ("<Prior>", "<Next>", "<Home>"):
+                self.assertTrue(calendar.bind(key))
+            for step, month in [(1, "2025-10"), (1, "2025-10"), (-1, "2026-01"),
+                                (-1, "2026-01"), (1, "2025-10"), (0, "2026-01")]:
+                self.assertEqual(calendar.shift_month(step), "break")
+                self.assertEqual(calendar.month.get(), month)
+                self.assertEqual(calendar.subject.get(), "Subject: Art")
+        finally:
+            calendar.destroy()
+
     def test_calendar_comparison_respects_subject_and_current_month_cutoff(self):
         from study_views import StudyCalendar
 

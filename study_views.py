@@ -180,7 +180,18 @@ class StudyCalendar(tk.Toplevel):
         ui.label(body, "Minutes per day   ·   1–29   /   30–59   /   60+", 12,
                  colour_pair=ui.MUTED).pack(pady=(0, 8))
         ui.button(body, "Save PNG", self.export_png, height=32).pack(pady=(0, 10))
+        self.months = months
+        self.bind("<Prior>", lambda event: self.shift_month(1))
+        self.bind("<Next>", lambda event: self.shift_month(-1))
+        self.bind("<Home>", lambda event: self.shift_month(0))
         self.render(months[0])
+
+    def shift_month(self, step):
+        """Move through available months, newest first. Zero returns to today."""
+        index = self.months.index(self.month.get()) + step if step else 0
+        if 0 <= index < len(self.months):
+            self.render(self.months[index])
+        return "break"
 
     def export_png(self):
         name = filedialog.asksaveasfilename(parent=self, defaultextension=".png",

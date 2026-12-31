@@ -35,6 +35,20 @@ class TestStudyHistory(unittest.TestCase):
         self.assertTrue((folder / "FocusTime-2026-01-04.json").exists())
         self.assertEqual(len(list(folder.glob("*.json"))), 8)
 
+    def test_damaged_snapshot_never_displaces_valid_backup(self):
+        history = StudyHistory(self.folder / "history")
+        history.save("one", StudySession("Art", 15, date.today()))
+        folder = self.folder / "daily-backups"
+        for day in range(1, 8):
+            history.daily_snapshot(date(2026, 1, day))
+        damaged = folder / "FocusTime-2026-01-06.json"
+        data = json.loads(damaged.read_text(encoding="utf8"))
+        data["sessions"][0]["minutes"] = -1
+        damaged.write_text(json.dumps(data), encoding="utf8")
+        history.daily_snapshot(date(2026, 1, 8), keep=7)
+        self.assertTrue((folder / "FocusTime-2026-01-01.json").exists())
+        self.assertTrue(damaged.exists())
+
     def test_retention_ignores_access_time_but_preserves_modified_snapshots(self):
         from types import SimpleNamespace
         from unittest.mock import patch

@@ -35,6 +35,43 @@ class TestStudyHistory(unittest.TestCase):
         self.assertTrue((folder / "FocusTime-2026-01-04.json").exists())
         self.assertEqual(len(list(folder.glob("*.json"))), 8)
 
+    def test_retention_ignores_access_time_but_preserves_modified_snapshots(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import history as module
+
+        history = StudyHistory(self.folder / "history")
+        history.save("one", StudySession("Art", 15, date.today()))
+        folder = self.folder / "daily-backups"
+        for day in (1, 2):
+            history.daily_snapshot(date(2026, 1, day))
+        accessed = folder / "FocusTime-2026-01-01.json"
+        changed = folder / "FocusTime-2026-01-02.json"
+        read_json = module._read_json
+        stat = Path.stat
+        read = set()
+
+        def track_read(path):
+            data = read_json(path)
+            read.add(path)
+            return data
+
+        def after_read(path, **kwargs):
+            result = stat(path, **kwargs)
+            if path not in read:
+                return result
+            fields = {key: getattr(result, key) for key in dir(result) if key.startswith("st_")}
+            fields["st_atime_ns"] += 1000000000
+            fields["st_atime"] += 1
+            if path == changed:
+                fields["st_mtime_ns"] += 1
+            return SimpleNamespace(**fields)
+
+        with patch.object(module, "_read_json", track_read), patch.object(Path, "stat", after_read):
+            history._trim_snapshots(folder, date(2026, 1, 3), 1)
+        self.assertFalse(accessed.exists())
+        self.assertTrue(changed.exists())
+
     def test_backup_preserves_previous_file_when_id_cannot_be_restored(self):
         session = StudySession("Art", 10, date.today())
         self.history.save("one", session)

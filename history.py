@@ -59,6 +59,12 @@ class CsvImportError(ValueError):
     """A safe import diagnostic without private session values."""
 
 
+def _snapshot_identity(info):
+    """Reading may change access time. Preserve identity and modification checks."""
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_uid,
+            info.st_gid, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 class StudyHistory:
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -142,7 +148,7 @@ class StudyHistory:
                 continue
             if remaining:
                 remaining -= 1
-            elif not path.is_symlink() and path.stat() == original:
+            elif not path.is_symlink() and _snapshot_identity(path.stat()) == _snapshot_identity(original):
                 path.unlink()
 
     def backup(self, path, *, snapshot_day=None):

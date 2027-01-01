@@ -821,6 +821,37 @@ class TestFocusTimeFeatures(AppTestCase):
         restored = StudyHistory(folder.parent / "restored")
         self.assertEqual(restored.restore(path), 1)
 
+    def test_yearly_comparison_handles_leap_day(self):
+        from analytics import yearly_report
+        rows = [StudySession("Art", 20, date(2023, 2, 28)),
+                StudySession("Art", 60, date(2023, 3, 1)),
+                StudySession("Art", 25, date(2024, 2, 29))]
+        report = yearly_report(iter(rows), date(2024, 2, 29))
+        self.assertIn("20 min (change: +5 min)", report)
+        self.assertNotIn("Prior year", yearly_report([], date.min))
+
+    def test_yearly_records_sum_sessions_and_break_ties_by_date(self):
+        from analytics import yearly_report
+        rows = [StudySession("Math", 25, date(2025, 1, 3))]
+        rows.extend([StudySession("Art", 5, date(2025, 1, 2))] * 5)
+        rows.extend([StudySession("Music", 1, date(2025, 1, 4))] * 4)
+        report = yearly_report(rows, date(2025, 1, 4))
+        self.assertIn("Best day: 2025-01-02 | 25 min", report)
+        self.assertIn("Session milestones reached: 10\n", report)
+        self.assertNotIn("milestones", yearly_report(rows[:-1], date(2025, 1, 4)))
+
+    def test_yearly_export_previous_december(self):
+        year = date.today().year - 1
+        self.history.save("one", StudySession("Art", 25, date(year, 12, 31)))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.report_year.set(str(year))
+        path = self.settings_file.parent / "prior.txt"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(path)) as save:
+            view.export_year_button.invoke()
+        self.assertEqual(save.call_args.kwargs["initialfile"], f"FocusTime-{year}.txt")
+        self.assertIn(f"{year}-12 | 25 min | 1 | 1", path.read_text(encoding="utf8"))
+
     def test_yearly_export_includes_empty_months_and_excludes_outside_dates(self):
         from analytics import yearly_report
 

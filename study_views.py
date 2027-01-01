@@ -347,7 +347,11 @@ class HistoryView:
         self.monthly_button.pack(side="left")
         self.export_month_button = ui.button(monthly_tools, "Save monthly report", export_month)
         self.export_month_button.pack(side="left", padx=(8, 0))
-        self.export_year_button = ui.button(monthly_tools, "Save year", export_year, width=96)
+        annual = ctk.CTkFrame(overview, fg_color="transparent")
+        annual.grid(row=7, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
+        self.report_year = ui.dropdown(annual, [str(date.today().year)], lambda _: None, width=110)
+        self.report_year.pack(side="left")
+        self.export_year_button = ui.button(annual, "Save year", export_year, width=96)
         self.export_year_button.pack(side="left", padx=(8, 0))
         self.undo_button = ui.button(overview, "Undo removal", undo)
         self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
@@ -398,6 +402,13 @@ class HistoryView:
         return StudyCalendar(self.root, self.sessions, date.today())
 
     def show(self, sessions, has_error):
+        current = date.today().year
+        years = {current, current - 1}
+        years.update(s.completed_on.year for s in sessions if s.completed_on.year < current)
+        options = [str(year) for year in sorted(years, reverse=True)]
+        self.report_year.configure(values=options)
+        if self.report_year.get() not in options:
+            self.report_year.set(options[0])
         self.sessions = sessions
         self.has_error = has_error
         self.total.configure(text="Unavailable" if has_error else

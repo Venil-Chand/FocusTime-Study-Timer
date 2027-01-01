@@ -83,6 +83,11 @@ def study_streak(sessions, today):
     """
     days = sorted({session.completed_on for session in sessions
                    if session.completed_on <= today})
+    return _streak_from_days(days, today)
+
+
+def _streak_from_days(days, today):
+    """Compute current and best streaks from sorted distinct dates through today."""
     best = run = 0
     previous = None
     for day in days:
@@ -129,6 +134,8 @@ def yearly_report(sessions, today):
              f"Study time: {format_minutes(sum(minutes.values()))}",
              f"Sessions: {sum(sessions_per_month.values())} | Active days: {len(days)}",
              "", "Month | Study time | Sessions | Active days"]
+    _, longest = _streak_from_days(sorted(days), today)
+    lines.insert(3, f"Longest streak: {longest} {'day' if longest == 1 else 'days'}")
     if today.year > 1:
         delta = sum(minutes.values()) - previous
         lines.insert(3, f"Prior year through same month/day: {format_minutes(previous)} "

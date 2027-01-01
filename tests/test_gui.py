@@ -830,6 +830,14 @@ class TestFocusTimeFeatures(AppTestCase):
         self.assertIn("20 min (change: +5 min)", report)
         self.assertNotIn("Prior year", yearly_report([], date.min))
 
+    def test_yearly_streak_counts_distinct_days_inside_report_period(self):
+        from analytics import yearly_report
+        days = [date(2024, 12, 31), date(2025, 1, 2), date(2025, 1, 1),
+                date(2025, 1, 2), date(2025, 1, 3)]
+        rows = (StudySession("Art", 10, day) for day in days)
+        self.assertIn("Longest streak: 2 days", yearly_report(rows, date(2025, 1, 2)))
+        self.assertIn("Longest streak: 0 days", yearly_report([], date.min))
+
     def test_yearly_records_sum_sessions_and_break_ties_by_date(self):
         from analytics import yearly_report
         rows = [StudySession("Math", 25, date(2025, 1, 3))]

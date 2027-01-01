@@ -1,5 +1,6 @@
 ﻿"""Study totals and the interactive Matplotlib analytics view."""
 
+from calendar import monthrange
 from collections import Counter
 from datetime import date, timedelta
 
@@ -109,29 +110,96 @@ def week_totals(sessions, today):
     return this_week, last_week
 
 
-def monthly_report(sessions, today):
+def yearly_report(sessions, today):
+    """Summarize the current calendar year through today, including inactive months."""
+    minutes = Counter()
+    previous = 0
+    sessions_per_month = Counter()
+    days = Counter()
+    for session in sessions:
+        day = session.completed_on
+        if day.year == today.year - 1 and (day.month, day.day) <= (today.month, today.day):
+            previous += session.minutes
+        if day.year == today.year and day <= today:
+            minutes[day.month] += session.minutes
+            sessions_per_month[day.month] += 1
+            days[day] += session.minutes
+    active = Counter(day.month for day in days)
+    lines = [f"FocusTime | {today.year:04d}-01-01 to {today.isoformat()}",
+             f"Study time: {format_minutes(sum(minutes.values()))}",
+             f"Sessions: {sum(sessions_per_month.values())} | Active days: {len(days)}",
+             "", "Month | Study time | Sessions | Active days"]
+    if today.year > 1:
+        delta = sum(minutes.values()) - previous
+        lines.insert(3, f"Prior year through same month/day: {format_minutes(previous)} "
+                        f"(change: {delta:+d} min)")
+    if days:
+        best = min(days, key=lambda day: (-days[day], day))
+        lines.insert(3, f"Best day: {best.isoformat()} | {format_minutes(days[best])}")
+        total = sum(sessions_per_month.values())
+        reached = [str(n) for n in (10, 50, 100, 250, 500, 1000) if total >= n]
+        if reached:
+            lines.insert(4, "Session milestones reached: " + ", ".join(reached))
+    for month in range(1, today.month + 1):
+        lines.append(f"{today.year:04d}-{month:02d} | {format_minutes(minutes[month])} | "
+                     f"{sessions_per_month[month]} | {active[month]}")
+    return "\n".join(lines)
+
+
+def monthly_report(sessions, today, weekly_goal=None):
     """Summarize the current month through today, excluding future records."""
     start = today.replace(day=1)
+    previous_end = start - timedelta(days=1) if start > date.min else None
+    previous = 0
+    if previous_end:
+        previous_start = previous_end.replace(day=1)
+        previous_end = previous_end.replace(day=min(today.day, previous_end.day))
     days, subjects = Counter(), Counter()
+    year_days = Counter()
     count = 0
     for session in sessions:
+        if session.completed_on.year == today.year and session.completed_on <= today:
+            year_days[session.completed_on] += session.minutes
         if start <= session.completed_on <= today:
             days[session.completed_on] += session.minutes
             subjects[session.subject] += session.minutes
             count += 1
+        elif previous_end and previous_start <= session.completed_on <= previous_end:
+            previous += session.minutes
     lines = [f"{start.isoformat()} to {today.isoformat()}",
              f"Month to date: {format_minutes(sum(days.values()))}",
              f"Sessions: {count} | Active days: {len(days)} of {today.day}"]
+    lines.append(f"Study consistency: {len(days) / today.day:.1%} of days so far")
+    if weekly_goal is not None:
+        length = monthrange(today.year, today.month)[1]
+        target = (weekly_goal * length + 6) // 7
+        left = target - sum(days.values())
+        progress = f"{format_minutes(left)} left" if left > 0 else "reached"
+        lines.append(f"Monthly goal: {format_minutes(target)} ({progress})")
+    if previous_end:
+        delta = sum(days.values()) - previous
+        change = "No change" if delta == 0 else f"{format_minutes(abs(delta))} {'more' if delta > 0 else 'less'}"
+        lines.append(f"{previous_start} to {previous_end}: {format_minutes(previous)}")
+        lines.append(f"Change: {change}")
     if days:
+        by_weekday = Counter()
+        for day, minutes in days.items():
+            by_weekday[day.weekday()] += minutes
+        peak = max(by_weekday.values())
+        names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        leaders = ", ".join(name for index, name in enumerate(names) if by_weekday[index] == peak)
+        lines.append(f"Top weekday by total time: {leaders} ({format_minutes(peak)})")
         best = min(days, key=lambda day: (-days[day], day))
         lines.extend([f"Best day: {best.isoformat()} ({format_minutes(days[best])})",
                       "", "Top subjects"])
         for subject, minutes in ranked_subjects(subjects)[:3]:
             lines.append(f"{subject}: {format_minutes(minutes)}")
+    lines.extend(["", f"Year to date ({today.year}): {format_minutes(sum(year_days.values()))}",
+                  f"Study days this year: {len(year_days)}"])
     return "\n".join(lines)
 
 
-def weekly_report(sessions, today):
+def weekly_report(sessions, today, goal=None):
     """Compare the current Monday-to-date period with the previous full week."""
     # Keep only the report window so a single-use iterable works for both passes.
     start = today - timedelta(days=today.weekday())
@@ -152,6 +220,12 @@ def weekly_report(sessions, today):
              f"Week to date: {format_minutes(current)} ({count} {unit})",
              f"Previous full week: {format_minutes(previous)}",
              f"Active days: {active} of {today.weekday() + 1} | Average per active day: {average}"]
+    if goal is not None:
+        remaining = max(0, goal - current)
+        days_left = 7 - today.weekday()
+        pace = (remaining + days_left - 1) // days_left
+        lines.append(f"Weekly goal: {format_minutes(remaining)} left, "
+                     f"{pace} min/day including today" if remaining else "Weekly goal reached")
     for offset in range(today.weekday() + 1):
         day = start + timedelta(days=offset)
         lines.append(f"{day:%A}: {format_minutes(days[day])}")

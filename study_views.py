@@ -1,6 +1,11 @@
 """The daily goal card, progress tiles and saved-session history."""
 
+from calendar import monthrange
 from collections import Counter
+from datetime import date
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from tkinter import filedialog, messagebox
 from itertools import groupby
 import tkinter as tk
 
@@ -70,7 +75,7 @@ class ProgressStats(ctk.CTkFrame):
             detail.pack(anchor="w", padx=16, pady=(0, 12))
             self.tiles[key] = (value, detail)
 
-    def show(self, sessions, has_error, today):
+    def show(self, sessions, has_error, today, weekly_goal):
         if has_error:
             for value, detail in self.tiles.values():
                 value.configure(text="—")
@@ -79,10 +84,14 @@ class ProgressStats(ctk.CTkFrame):
         current, best = study_streak(sessions, today)
         this_week, last_week = week_totals(sessions, today)
         counted = [session for session in sessions if session.completed_on <= today]
+        streak_detail = f"Best · {plural(best, 'day')}" if best else "Study today to start one"
+        if current and not any(session.completed_on == today for session in counted):
+            streak_detail += "\nStudy today to keep it"
         texts = {
             "streak": (plural(current, "day"),
-                       f"Best · {plural(best, 'day')}" if best else "Study today to start one"),
-            "week": (format_minutes(this_week), f"Last week · {format_minutes(last_week)}"),
+                       streak_detail),
+            "week": (format_minutes(this_week), f"Last week · {format_minutes(last_week)}\n"
+                     f"{this_week * 100 // weekly_goal}% of weekly goal"),
             "total": (format_minutes(sum(session.minutes for session in counted)),
                       plural(len(counted), "session")),
         }
@@ -132,14 +141,168 @@ class RecentSubjects(ctk.CTkFrame):
                 button.configure(state=state)
 
 
+class StudyCalendar(tk.Toplevel):
+    """A snapshot of daily minutes, independent of the history search."""
+
+    def __init__(self, parent, sessions, today):
+        super().__init__(parent)
+        self.today = today
+        self.title("Study calendar")
+        self.transient(parent)
+        self.bind("<Escape>", lambda event: self.destroy())
+        self.totals = Counter()
+        self.by_subject = {}
+        for session in sessions:
+            if session.completed_on <= today:
+                self.totals[session.completed_on] += session.minutes
+                self.by_subject.setdefault(session.subject, Counter())[session.completed_on] += session.minutes
+        months = sorted({d.isoformat()[:7] for d in self.totals} | {today.isoformat()[:7]}, reverse=True)
+        # Use a native window so rapid close cannot leave delayed CTk title-bar
+        # callbacks behind. The content still follows the application theme.
+        body = ctk.CTkFrame(self, fg_color=ui.BACKGROUND, corner_radius=0)
+        body.pack(fill="both", expand=True)
+        controls = ctk.CTkFrame(body, fg_color="transparent")
+        controls.pack(pady=(12, 4))
+        self.month = ui.dropdown(controls, months, self.render, width=125)
+        self.month.pack(side="left", padx=4)
+        self.options = {"All subjects": self.totals}
+        for name in sorted(self.by_subject, key=str.casefold):
+            self.options[f"Subject: {name}"] = self.by_subject[name]
+        self.subject = ui.dropdown(controls, list(self.options), lambda _: self.render(self.month.get()),
+                                   width=225, dynamic_resizing=False)
+        self.subject.pack(side="left", padx=4)
+        self.summary = ui.label(body, size=13)
+        self.summary.pack()
+        self.comparison = ui.label(body, size=12, colour_pair=ui.MUTED)
+        self.comparison.pack()
+        self.grid_frame = ui.card(body)
+        self.grid_frame.pack(padx=12, pady=6)
+        ui.label(body, "Minutes per day   ·   1–29   /   30–59   /   60+", 12,
+                 colour_pair=ui.MUTED).pack(pady=(0, 8))
+        ui.button(body, "Save PNG", self.export_png, height=32).pack(pady=(0, 10))
+        self.months = months
+        self.bind("<Prior>", lambda event: self.shift_month(1))
+        self.bind("<Next>", lambda event: self.shift_month(-1))
+        self.bind("<Home>", lambda event: self.shift_month(0))
+        self.render(months[0])
+
+    def shift_month(self, step):
+        """Move through available months, newest first. Zero returns to today."""
+        index = self.months.index(self.month.get()) + step if step else 0
+        if 0 <= index < len(self.months):
+            self.render(self.months[index])
+        return "break"
+
+    def export_png(self):
+        name = filedialog.asksaveasfilename(parent=self, defaultextension=".png",
+                                            initialfile=f"FocusTime-{self.month.get()}.png",
+                                            filetypes=[("PNG image", "*.png")])
+        if not name:
+            return
+        target = Path(name)
+        try:
+            if target.suffix.lower() != ".png":
+                raise ValueError("Expected PNG")
+            image = self.calendar_image()
+            with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+            try:
+                image.save(temporary, format="PNG")
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
+        except (ValueError, OSError):
+            messagebox.showerror("Calendar", "Choose a writable PNG file.", parent=self)
+
+    def calendar_image(self):
+        """Render a full-size calendar independently of screen scaling."""
+        from matplotlib.font_manager import findfont
+        from PIL import Image, ImageDraw, ImageFont
+
+        month = self.month.get()
+        start = date.fromisoformat(month + "-01")
+        offset, length = monthrange(start.year, start.month)
+        subject = self.subject.get()
+        totals = self.options[subject]
+        image = Image.new("RGB", (1120, 920), "#ffffff")
+        draw = ImageDraw.Draw(image)
+        font = findfont("DejaVu Sans")
+        small = ImageFont.truetype(font, 22)
+        large = ImageFont.truetype(font, 34)
+        ink = "#20243f"
+        draw.text((42, 32), f"FocusTime  /  {month}", font=large, fill=ink)
+        draw.text((1076, 32), self.summary.cget("text"), font=small, fill=ink, anchor="ra")
+        label = " ".join(subject.split())
+        if len(label) > 64:
+            label = label[:63] + "…"
+        while draw.textlength(label, font=small) > 1000:
+            label = label[:-2] + "…"
+        draw.text((42, 89), label, font=small, fill="#5140bf")
+        for col, name in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            draw.text((116 + col * 148, 164), name, anchor="mm", font=small, fill=ink)
+        for day in range(1, length + 1):
+            row, col = divmod(offset + day - 1, 7)
+            x, y = 42 + col * 148, 194 + row * 110
+            minutes = totals[start.replace(day=day)]
+            level = self.intensity(minutes)
+            fill = (ui.FIELD, ui.SELECTED, ui.BREAK_SOFT, ui.ACCENT)[level][0]
+            colour = "#ffffff" if level == 3 else ink
+            draw.rounded_rectangle((x, y, x + 138, y + 100), radius=14, fill=fill)
+            draw.text((x + 12, y + 8), str(day), font=small, fill=colour)
+            if minutes:
+                draw.text((x + 69, y + 66), str(minutes), anchor="mm", font=large, fill=colour)
+        draw.text((42, 870), "Minutes per day    /    1–29     30–59     60+", font=small, fill=ink)
+        return image
+
+    @staticmethod
+    def intensity(minutes):
+        return int(minutes > 0) + int(minutes >= 30) + int(minutes >= 60)
+
+    def render(self, month):
+        for widget in self.grid_frame.winfo_children():
+            widget.destroy()
+        self.month.set(month)
+        totals = self.options[self.subject.get()]
+        start = date.fromisoformat(month + "-01")
+        offset, length = monthrange(start.year, start.month)
+        for col, name in enumerate(("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")):
+            ui.label(self.grid_frame, name, 12, True, ui.MUTED).grid(row=0, column=col)
+        total = active = 0
+        self.cells = {}
+        for day in range(1, length + 1):
+            minutes = totals[start.replace(day=day)]
+            total += minutes
+            active += int(minutes > 0)
+            level = self.intensity(minutes)
+            fill = (ui.FIELD, ui.SELECTED, ui.BREAK_SOFT, ui.ACCENT)[level]
+            ink = (ui.MUTED, ui.ACCENT, ui.BREAK, ui.ON_ACCENT)[level]
+            value = f"{day}\n{minutes}" if minutes else f"{day}\n–"
+            cell = ui.label(self.grid_frame, value, 12, bool(minutes), ink,
+                            fg_color=fill, corner_radius=7, width=48, height=39)
+            row, col = divmod(offset + day - 1, 7)
+            cell.grid(row=row + 1, column=col, padx=3, pady=2)
+            self.cells[day] = cell
+        comparison = ""
+        if start > date.min:
+            previous = date.fromordinal(start.toordinal() - 1)
+            cutoff = min(self.today.day, previous.day) if start == self.today.replace(day=1) else previous.day
+            prior = sum(totals[previous.replace(day=n)] for n in range(1, cutoff + 1))
+            delta = total - prior
+            change = "No change" if not delta else f"{format_minutes(abs(delta))} {'more' if delta > 0 else 'less'}"
+            comparison = f"{previous:%b %Y} (1–{cutoff}): {format_minutes(prior)} · {change}"
+        self.comparison.configure(text=comparison)
+        self.summary.configure(text=f"{format_minutes(total)} · {plural(active, 'active day')}")
+
+
 class HistoryView:
     """Saved sessions grouped by day, with search, export and remove."""
 
     PAGE_SIZE = 50
 
-    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month):
+    def __init__(self, content, refresh_history, remove_session, export_sessions, backup, restore, report, undo, monthly, export_month, edit_session, export_year):
         self.sessions = []
         self.has_error = False
+        self.edit_session = edit_session
         self.remove_session = remove_session
         self.root = content.winfo_toplevel()
         self.pending_search = None
@@ -164,10 +327,12 @@ class HistoryView:
         tools = ctk.CTkFrame(overview, fg_color="transparent")
         tools.grid(row=4, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         self.backup_button = ui.button(tools, "Back up history", backup)
-        self.restore_button = ui.button(tools, "Restore history", restore)
+        self.restore_button = ui.button(tools, "Restore / CSV", restore)
         self.backup_button.pack(side="left")
 
+        self.calendar_button = ui.button(tools, "Calendar", self.open_calendar, width=90)
         self.restore_button.pack(side="left", padx=(8, 0))
+        self.calendar_button.pack(side="left", padx=(8, 0))
         reports = ctk.CTkFrame(overview, fg_color="transparent")
         reports.grid(row=5, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         self.report_button = ui.button(reports, "Weekly report", report)
@@ -182,6 +347,12 @@ class HistoryView:
         self.monthly_button.pack(side="left")
         self.export_month_button = ui.button(monthly_tools, "Save monthly report", export_month)
         self.export_month_button.pack(side="left", padx=(8, 0))
+        annual = ctk.CTkFrame(overview, fg_color="transparent")
+        annual.grid(row=7, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
+        self.report_year = ui.dropdown(annual, [str(date.today().year)], lambda _: None, width=110)
+        self.report_year.pack(side="left")
+        self.export_year_button = ui.button(annual, "Save year", export_year, width=96)
+        self.export_year_button.pack(side="left", padx=(8, 0))
         self.undo_button = ui.button(overview, "Undo removal", undo)
         self.message = ui.label(overview, size=13, colour_pair=ui.MUTED, anchor="w",
                                 justify="left", wraplength=480)
@@ -194,6 +365,21 @@ class HistoryView:
         self.search = ui.entry(heading, width=190, placeholder_text="Search subjects")
         self.search.pack(side="right")
         self.search.bind("<KeyRelease>", self.schedule_search)
+        dates = ctk.CTkFrame(self.list_card, fg_color="transparent")
+        dates.pack(fill="x", padx=18, pady=6)
+        self.date_range = (None, None)
+        self.bounds = []
+        for caption in ("From", "To"):
+            ui.label(dates, caption, 12).pack(side="left", padx=(0, 4))
+            field = ui.entry(dates, width=112, placeholder_text="YYYY-MM-DD")
+            field.pack(side="left", padx=(0, 8))
+            field.bind("<Return>", lambda event: self.apply_dates())
+            self.bounds.append(field)
+        ui.button(dates, "Apply", self.apply_dates, width=62).pack(side="left")
+        ui.button(dates, "Clear", self.clear_dates, width=60).pack(side="left", padx=4)
+        self.export_matches = ui.button(tools, "Export matches", lambda: export_sessions(filtered=True),
+                                        width=115)
+        self.export_matches.pack(side="left", padx=(8, 0))
         page_row = ctk.CTkFrame(self.list_card, fg_color="transparent")
         page_row.pack(fill="x", padx=18, pady=(0, 6))
         self.shown = ui.label(page_row, size=12, colour_pair=ui.MUTED)
@@ -209,7 +395,20 @@ class HistoryView:
         self.widgets = []
         self.entries = []
 
+    def open_calendar(self):
+        if self.has_error:
+            self.set_message("History unavailable. Check your saved records.")
+            return
+        return StudyCalendar(self.root, self.sessions, date.today())
+
     def show(self, sessions, has_error):
+        current = date.today().year
+        years = {current, current - 1}
+        years.update(s.completed_on.year for s in sessions if s.completed_on.year < current)
+        options = [str(year) for year in sorted(years, reverse=True)]
+        self.report_year.configure(values=options)
+        if self.report_year.get() not in options:
+            self.report_year.set(options[0])
         self.sessions = sessions
         self.has_error = has_error
         self.total.configure(text="Unavailable" if has_error else
@@ -232,6 +431,36 @@ class HistoryView:
             self.message.grid(row=3, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 12))
         else:
             self.message.grid_forget()
+
+    def clear_dates(self):
+        for field in self.bounds:
+            field.delete(0, "end")
+        self.apply_dates()
+
+    def apply_dates(self):
+        try:
+            values = [field.get().strip() for field in self.bounds]
+            start, end = [date.fromisoformat(text) if text else None for text in values]
+            if any(day and day.isoformat() != text for day, text in zip((start, end), values)):
+                raise ValueError
+        except ValueError:
+            self.set_message("Use YYYY-MM-DD or leave either date blank.")
+            return False
+        if start and end and start > end:
+            self.set_message("From must be on or before To.")
+            return False
+        self.date_range = start, end
+        self.page = 0
+        self.set_message("")
+        self.render()
+        return True
+
+    def matching_sessions(self):
+        start, end = self.date_range
+        query = self.search.get().strip().casefold()
+        return [s for s in self.sessions if query in s.subject.casefold()
+                and (not start or s.completed_on >= start)
+                and (not end or s.completed_on <= end)]
 
     def schedule_search(self, event=None):
         # Wait for a pause in typing so each key press does not rebuild the list.
@@ -274,8 +503,7 @@ class HistoryView:
         if self.query != query.casefold():
             self.query = query.casefold()
             self.page = 0
-        matches = [session for session in self.sessions
-                   if self.query in session.subject.casefold()]
+        matches = self.matching_sessions()
         last_page = max(0, (len(matches) - 1) // self.PAGE_SIZE)
         self.page = max(0, min(self.page, last_page))
         start = self.page * self.PAGE_SIZE
@@ -294,7 +522,7 @@ class HistoryView:
             empty, shown = "No sessions match your search.", ""
         else:
             empty = None
-            shown = plural(len(matches), "matching session") if query else "Newest first"
+            shown = plural(len(matches), "matching session") if query or any(self.date_range) else "Newest first"
             if last_page:
                 page_range = str(stop) if start + 1 == stop else f"{start + 1}–{stop}"
                 shown = f"Showing {page_range} of {len(matches)}"
@@ -325,13 +553,15 @@ class HistoryView:
                 record.grid_columnconfigure(0, weight=1)
                 record.grid_columnconfigure(2, minsize=76)
                 subject = ui.label(record, session.subject, 14, bold=True,
-                                   anchor="w", justify="left", wraplength=300)
+                                   anchor="w", justify="left", wraplength=230)
                 subject.grid(row=0, column=0, sticky="ew", padx=(12, 8), pady=6)
                 duration = ui.label(record, format_minutes(session.minutes), 13,
                                     bold=True, colour_pair=ui.MUTED)
                 duration.grid(row=0, column=1, sticky="e", padx=(0, 8))
                 remove = None
                 if session.session_id is not None:
+                    ui.button(record, "Edit", lambda item=session: self.edit_session(item),
+                              width=52, height=28).grid(row=0, column=2, sticky="e", padx=4)
                     remove = ui.button(
                         record, "Remove", lambda session=session: self.remove_session(session),
                         width=70, height=28, fg_color="transparent", border_width=0,
@@ -343,7 +573,7 @@ class HistoryView:
                                 control.configure(text_color=ui.DANGER))
                     remove.bind("<Leave>", lambda event, control=remove:
                                 control.configure(text_color=ui.MUTED))
-                    remove.grid(row=0, column=2, sticky="e", padx=(0, 6))
+                    remove.grid(row=0, column=3, sticky="e", padx=(0, 6))
                 self.entries.append((session, subject, remove))
                 row += 1
 

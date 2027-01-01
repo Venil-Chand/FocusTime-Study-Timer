@@ -10,10 +10,10 @@ from uuid import uuid4
 
 import customtkinter as ctk
 
-from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report
+from analytics import AnalyticsView, format_minutes, monthly_report, weekly_report, yearly_report
 import diagnostics
 from diagnostics import describe, get_logger
-from history import StudyHistory, StudySession, atomic_text_writer, export_csv, write_json
+from history import CsvImportError, StudyHistory, StudySession, atomic_text_writer, export_csv, write_json
 from pomodoro import PomodoroCycle, parse_minutes
 from preferences import Preferences
 from study_views import DailyGoalCard, HistoryView, ProgressStats, RecentSubjects
@@ -34,6 +34,7 @@ PRESETS = (
 BEHAVIOUR_SWITCHES = (
     ("sound", "Play a sound"),
     ("bring_to_front", "Bring FocusTime to the front"),
+    ("daily_backup", "Save a private daily history backup on this device"),
     ("auto_start_breaks", "Start breaks automatically"),
     ("auto_start_study", "Start the next study session automatically after a break"),
 )
@@ -66,6 +67,7 @@ class FocusTimeApp:
         self.removals = deque(maxlen=10)
         self.sessions = []
         self.history_error = False
+        self.backup_day = None
         self.loaded_on = None
         # Countdowns that reached 00:00 since the last refresh: "study" or "break".
         self.finished = []
@@ -90,7 +92,7 @@ class FocusTimeApp:
         self.history_view = HistoryView(self.scroll_page("History"), self.reload_history,
                                         self.remove_session, self.export_history, self.backup_history,
                                         self.restore_history, self.show_weekly_report, self.undo_remove,
-                                        self.show_monthly_report, self.export_monthly_report)
+                                        self.show_monthly_report, self.export_monthly_report, self.edit_session, self.export_yearly_report)
         self.build_settings()
         self.bind_shortcuts()
         ui.keep_focus_on_controls(root)
@@ -351,6 +353,15 @@ class FocusTimeApp:
                 control.select()
             control.pack(anchor="w", padx=19, pady=4)
             self.behaviour_switches[name] = control
+        retention = {"Keep all daily backups": 0, "Keep latest 7 backups": 7, "Keep latest 30 backups": 30}
+
+        def select_retention(choice):
+            self.preferences = replace(self.preferences, snapshots_to_keep=retention[choice])
+            self.behaviour_status.configure(text=self.save_preferences("Applies at next daily backup."))
+
+        menu = ui.dropdown(behaviour, list(retention), select_retention, width=230)
+        menu.set(next(name for name, count in retention.items() if count == self.preferences.snapshots_to_keep))
+        menu.pack(anchor="w", padx=19, pady=4)
         self.behaviour_status = ui.label(behaviour, size=13, colour_pair=ui.MUTED)
         self.behaviour_status.pack(anchor="w", padx=19, pady=(2, 8))
 
@@ -365,7 +376,7 @@ class FocusTimeApp:
 
         goal = ui.card(content)
         goal.grid(row=2, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
-        ui.label(goal, "Daily goal", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
+        ui.label(goal, "Study goals", 17, True).pack(anchor="w", padx=19, pady=(14, 0))
         ui.label(goal, "Study minutes per day", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19)
         goal_row = ctk.CTkFrame(goal, fg_color="transparent")
         goal_row.pack(anchor="w", padx=19, pady=(4, 5))
@@ -375,6 +386,14 @@ class FocusTimeApp:
         self.goal_entry.bind("<Return>", lambda event: self.apply_goal())
         self.goal_button = ui.button(goal_row, "Apply goal", self.apply_goal, width=96)
         self.goal_button.pack(side="left")
+        ui.label(goal, "Study minutes per week", 13, colour_pair=ui.MUTED).pack(anchor="w", padx=19)
+        weekly = ctk.CTkFrame(goal, fg_color="transparent")
+        weekly.pack(anchor="w", padx=19, pady=(4, 5))
+        self.weekly_entry = ui.entry(weekly, width=85)
+        self.weekly_entry.insert(0, str(self.preferences.weekly_goal))
+        self.weekly_entry.pack(side="left", padx=(0, 10))
+        self.weekly_entry.bind("<Return>", lambda event: self.apply_weekly_goal())
+        ui.button(weekly, "Apply week", self.apply_weekly_goal, width=96).pack(side="left")
         self.goal_status = ui.label(goal, size=13, colour_pair=ui.MUTED)
         self.goal_status.pack(anchor="w", padx=19, pady=(0, 8))
 
@@ -473,6 +492,8 @@ class FocusTimeApp:
         enabled = bool(self.behaviour_switches[name].get())
         self.preferences = replace(self.preferences, **{name: enabled})
         self.behaviour_status.configure(text=self.save_preferences("Saved."))
+        if name == "daily_backup" and enabled:
+            self.check_daily_backup(date.today())
 
     def apply_goal(self):
         try:
@@ -484,6 +505,18 @@ class FocusTimeApp:
             self.preferences = replace(self.preferences, daily_goal=goal)
             self.update_daily_goal()
             message = self.save_preferences("Daily goal saved.")
+        self.goal_status.configure(text=message)
+
+    def apply_weekly_goal(self):
+        try:
+            goal = parse_minutes(self.weekly_entry.get())
+            float(goal * 60)
+        except (ValueError, OverflowError):
+            message = "Enter a valid positive number of minutes."
+        else:
+            self.preferences = replace(self.preferences, weekly_goal=goal)
+            self.progress_stats.show(self.sessions, self.history_error, date.today(), goal)
+            message = self.save_preferences("Weekly goal saved.")
         self.goal_status.configure(text=message)
 
     def save_preferences(self, message):
@@ -754,6 +787,18 @@ class FocusTimeApp:
         self.reload_history()
         return True
 
+    def check_daily_backup(self, today):
+        if (not self.preferences.daily_backup or self.history is None or self.history_error
+                or self.pending_sessions or not self.sessions or self.backup_day == today):
+            return
+        try:
+            self.history.daily_snapshot(today, keep=self.preferences.snapshots_to_keep)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            self.behaviour_status.configure(text="Daily backup failed. Check folder access.")
+            logger.warning("Daily history backup could not be saved")
+        else:
+            self.backup_day = today
+
     def reload_history(self):
         today = date.today()
         try:
@@ -773,10 +818,12 @@ class FocusTimeApp:
         self.history_error = has_error
         self.loaded_on = today
         self.update_daily_goal()
-        self.progress_stats.show(sessions, has_error, today)
+        self.progress_stats.show(sessions, has_error, today, self.preferences.weekly_goal)
         self.recent_subjects.show(sessions, has_error, self.cycle.phase == "ready")
         self.analytics.set_sessions(sessions, has_error)
         self.history_view.show(sessions, has_error)
+
+        self.check_daily_backup(today)
 
     def update_daily_goal(self):
         today = date.today()
@@ -788,6 +835,48 @@ class FocusTimeApp:
         if self.save_pending_sessions():
             self.feedback = "Study history saved."
         self.refresh()
+
+    def edit_session(self, session):
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Edit session")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        fields = []
+        for label, value in (("Subject", session.subject), ("Minutes", str(session.minutes)),
+                             ("Date (YYYY-MM-DD)", session.completed_on.isoformat())):
+            ui.label(dialog, label, 13, True).pack(anchor="w", padx=20, pady=(12, 4))
+            entry = ui.entry(dialog, width=300)
+            entry.insert(0, value)
+            entry.pack(padx=20)
+            fields.append(entry)
+        status = ui.label(dialog, "", 12, colour_pair=ui.DANGER, wraplength=300)
+        status.pack(pady=6)
+
+        def save(event=None):
+            try:
+                self.correct_session(session, *(field.get() for field in fields))
+            except (ValueError, OSError, TypeError, KeyError, RecursionError):
+                status.configure(text="Check the subject, minutes and date. If the record changed, refresh History.")
+                return
+            dialog.destroy()
+            self.history_view.set_message("Session updated.")
+
+        ui.button(dialog, "Save changes", save, primary=True).pack(pady=(0, 16))
+        dialog.bind("<Return>", save)
+        dialog.bind("<Escape>", lambda event: dialog.destroy())
+        dialog.wait_visibility()
+        dialog.grab_set()
+        fields[0].focus_set()
+
+    def correct_session(self, original, subject, minutes, day):
+        completed = date.fromisoformat(day.strip())
+        if completed.isoformat() != day.strip() or completed > date.today():
+            raise ValueError("Invalid session date")
+        duration = parse_minutes(minutes)
+        if duration > 1440:
+            raise ValueError("A session cannot exceed one day")
+        self.history.update(original, StudySession(subject.strip(), duration, completed))
+        self.reload_history()
 
     def remove_session(self, session):
         when = f"{session.completed_on:%d %b %Y}"
@@ -803,7 +892,8 @@ class FocusTimeApp:
             message = "The session could not be removed."
         else:
             self.removals.append(session)
-            self.history_view.undo_button.grid(row=7, column=0, sticky="w", padx=18, pady=(0, 12))
+            self.history_view.undo_button.configure(text=f"Undo removal ({len(self.removals)})")
+            self.history_view.undo_button.grid(row=8, column=0, sticky="w", padx=18, pady=(0, 12))
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
@@ -815,11 +905,16 @@ class FocusTimeApp:
             self.history.recover(self.removals[-1])
         except FileExistsError:
             message = "A record already exists. Nothing was overwritten."
+            if len(self.removals) > 1:
+                self.removals.rotate(1)
+                message += " Press Undo again to try the next removal."
         except (OSError, ValueError):
             message = "Could not undo removal. Check the history folder and retry."
         else:
             self.removals.pop()
-            if not self.removals:
+            if self.removals:
+                self.history_view.undo_button.configure(text=f"Undo removal ({len(self.removals)})")
+            else:
                 self.history_view.undo_button.grid_remove()
             message = "Session restored."
         self.reload_history()
@@ -828,11 +923,24 @@ class FocusTimeApp:
     def show_weekly_report(self):
         view = self.history_view
         subject = view.weekly_options[view.weekly_subject.get()]
-        self._show_report("Weekly study report", weekly_report, subject)
+        goal = self.preferences.weekly_goal if subject is None else None
+
+        def report(rows, today):
+            return weekly_report(rows, today, goal=goal)
+
+        self._show_report("Weekly study report", report, subject)
 
     def export_monthly_report(self):
+        self._export_report("monthly", "%Y-%m", self._monthly_report)
+
+    def export_yearly_report(self):
+        year = int(self.history_view.report_year.get())
+        self._export_report("yearly", "%Y", yearly_report, min(date.today(), date(year, 12, 31)))
+
+    def _export_report(self, period, pattern, report, today=None):
+        today = today or date.today()
         name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".txt",
-                                           initialfile=f"FocusTime-{date.today():%Y-%m}.txt",
+                                           initialfile=f"FocusTime-{today.strftime(pattern)}.txt",
                                            filetypes=[("Text report", "*.txt")])
         if not name:
             return
@@ -848,14 +956,17 @@ class FocusTimeApp:
                 self.history_view.set_message("Choose a .txt file outside the history folder.")
                 return
             with atomic_text_writer(path) as stream:
-                stream.write(monthly_report(self.sessions, date.today()) + "\n")
+                stream.write(report(self.sessions, today) + "\n")
         except (OSError, ValueError):
-            self.history_view.set_message("The monthly report could not be saved.")
+            self.history_view.set_message(f"The {period} report could not be saved.")
         else:
-            self.history_view.set_message(f"Saved monthly report to {path.name}.")
+            self.history_view.set_message(f"Saved {period} report to {path.name}.")
+
+    def _monthly_report(self, rows, today):
+        return monthly_report(rows, today, weekly_goal=self.preferences.weekly_goal)
 
     def show_monthly_report(self):
-        self._show_report("Monthly study report", monthly_report)
+        self._show_report("Monthly study report", self._monthly_report)
 
     def _show_report(self, title, report, subject=None):
         self.reload_history()
@@ -887,20 +998,30 @@ class FocusTimeApp:
                 self.history_view.set_message(f"Backed up {count} sessions.")
 
     def restore_history(self):
-        name = filedialog.askopenfilename(parent=self.root, filetypes=[("History backup", "*.json")])
+        name = filedialog.askopenfilename(parent=self.root, filetypes=[
+            ("History or CSV", "*.json *.csv"), ("History backup", "*.json"), ("Sessions", "*.csv")])
         if not name or self.history is None:
             return
 
-        def confirm(missing, existing):
-            preview = f"New sessions: {missing}\nAlready saved: {existing}\n\nAdd the new sessions?"
+        def confirm(missing, existing, minutes, first, last):
+            preview = f"New sessions: {missing}\nAlready saved: {existing}"
+            if missing:
+                preview += f"\nNew study time: {format_minutes(minutes)}\nDates: {first} to {last}"
+            preview += "\n\nAdd the new sessions?"
             return messagebox.askyesno("Restore history", preview, parent=self.root)
 
         try:
-            count = self.history.restore(Path(name), confirm=confirm)
+            path = Path(name)
+            if path.suffix.lower() == ".csv":
+                count = self.history.import_csv(path, confirm=confirm)
+            else:
+                count = self.history.restore(path, confirm=confirm)
             if count is None:
                 return
+        except CsvImportError as error:
+            message = str(error)
         except (ValueError, TypeError, KeyError, RecursionError):
-            message = "Invalid backup or conflicting session. Check your history and backup."
+            message = "Invalid backup, CSV or conflicting session. Check the file and retry."
         except OSError:
             message = "Restore interrupted. Check the folder and retry to add remaining sessions."
         else:
@@ -908,7 +1029,16 @@ class FocusTimeApp:
         self.reload_history()
         self.history_view.set_message(message)
 
-    def export_history(self):
+    def export_history(self, *, filtered=False):
+        if filtered:
+            if not self.history_view.apply_dates():
+                return
+            rows = self.history_view.matching_sessions()
+            if not rows:
+                self.history_view.set_message("No matching sessions to export.")
+                return
+        else:
+            rows = self.sessions
         name = filedialog.asksaveasfilename(
             parent=self.root, title="Export study history", defaultextension=".csv",
             filetypes=[("CSV files", "*.csv")],
@@ -923,12 +1053,12 @@ class FocusTimeApp:
                     or (self.history and path.resolve().is_relative_to(self.history.folder.resolve()))):
                 self.history_view.set_message("Choose a .csv file outside the history folder.")
                 return
-            export_csv(self.sessions, path)
+            export_csv(rows, path)
         except OSError as error:
             logger.error("History export to %s failed: %s", path.name, describe(error))
             message = "The history could not be exported."
         else:
-            count = len(self.sessions)
+            count = len(rows)
             message = f"Exported {count} session{'' if count == 1 else 's'} to {path.name}."
         self.history_view.set_message(message)
 

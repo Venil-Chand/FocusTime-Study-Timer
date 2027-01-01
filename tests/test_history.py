@@ -18,6 +18,86 @@ class TestStudyHistory(unittest.TestCase):
         self.folder = Path(folder.name)
         self.history = StudyHistory(self.folder)
 
+    def test_retention_only_trims_marked_snapshots_after_success(self):
+        history = StudyHistory(self.folder / "history")
+        history.save("one", StudySession("Art", 15, date.today()))
+        folder = self.folder / "daily-backups"
+        for day in range(2, 10):
+            history.daily_snapshot(date(2026, 1, day))
+        self.assertEqual(len(list(folder.glob("*.json"))), 8)
+        manual = folder / "FocusTime-2026-01-01.json"
+        history.backup(manual)
+        history.daily_snapshot(date(2026, 1, 9), keep=7)
+        self.assertEqual(len(list(folder.glob("*.json"))), 9)
+        history.daily_snapshot(date(2026, 1, 10), keep=7)
+        self.assertTrue(manual.exists())
+        self.assertFalse((folder / "FocusTime-2026-01-03.json").exists())
+        self.assertTrue((folder / "FocusTime-2026-01-04.json").exists())
+        self.assertEqual(len(list(folder.glob("*.json"))), 8)
+
+    def test_damaged_snapshot_never_displaces_valid_backup(self):
+        history = StudyHistory(self.folder / "history")
+        history.save("one", StudySession("Art", 15, date.today()))
+        folder = self.folder / "daily-backups"
+        for day in range(1, 8):
+            history.daily_snapshot(date(2026, 1, day))
+        damaged = folder / "FocusTime-2026-01-06.json"
+        data = json.loads(damaged.read_text(encoding="utf8"))
+        data["sessions"][0]["minutes"] = -1
+        damaged.write_text(json.dumps(data), encoding="utf8")
+        history.daily_snapshot(date(2026, 1, 8), keep=7)
+        self.assertTrue((folder / "FocusTime-2026-01-01.json").exists())
+        self.assertTrue(damaged.exists())
+
+    def test_retention_ignores_access_time_but_preserves_modified_snapshots(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import history as module
+
+        history = StudyHistory(self.folder / "history")
+        history.save("one", StudySession("Art", 15, date.today()))
+        folder = self.folder / "daily-backups"
+        for day in (1, 2):
+            history.daily_snapshot(date(2026, 1, day))
+        accessed = folder / "FocusTime-2026-01-01.json"
+        changed = folder / "FocusTime-2026-01-02.json"
+        read_json = module._read_json
+        stat = Path.stat
+        read = set()
+
+        def track_read(path):
+            data = read_json(path)
+            read.add(path)
+            return data
+
+        def after_read(path, **kwargs):
+            result = stat(path, **kwargs)
+            if path not in read:
+                return result
+            fields = {key: getattr(result, key) for key in dir(result) if key.startswith("st_")}
+            fields["st_atime_ns"] += 1000000000
+            fields["st_atime"] += 1
+            if path == changed:
+                fields["st_mtime_ns"] += 1
+            return SimpleNamespace(**fields)
+
+        with patch.object(module, "_read_json", track_read), patch.object(Path, "stat", after_read):
+            history._trim_snapshots(folder, date(2026, 1, 3), 1)
+        self.assertFalse(accessed.exists())
+        self.assertTrue(changed.exists())
+
+    def test_backup_preserves_previous_file_when_id_cannot_be_restored(self):
+        session = StudySession("Art", 10, date.today())
+        self.history.save("one", session)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "backup.json"
+            self.history.backup(path)
+            original = path.read_bytes()
+            self.history.save("x" * 201, session)
+            with self.assertRaises(ValueError):
+                self.history.backup(path)
+            self.assertEqual(path.read_bytes(), original)
+
     def test_backup_exports_saved_ids_and_rejects_the_history_folder(self):
         self.history.save("one", StudySession("Maths", 12, date.today()))
         with self.assertRaises(ValueError):
@@ -26,6 +106,29 @@ class TestStudyHistory(unittest.TestCase):
             path = Path(dest) / "backup.json"
             self.assertEqual(self.history.backup(path), 1)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["sessions"][0]["id"], "one")
+
+    def test_checksum_detects_valid_looking_edits_before_confirmation(self):
+        from unittest.mock import Mock
+
+        self.history.save("one", StudySession("Art", 12, date.today()))
+        with TemporaryDirectory() as dest:
+            path = Path(dest) / "backup.json"
+            self.history.backup(path)
+            data = json.loads(path.read_text(encoding="utf8"))
+            self.history.delete("one")
+            data["sessions"][0]["minutes"] = 13
+            confirm = Mock()
+            for key in ("changed", "missing"):
+                if key == "missing":
+                    del data["sha256"]
+                path.write_text(json.dumps(data), encoding="utf8")
+                with self.assertRaises(ValueError):
+                    self.history.restore(path, confirm=confirm)
+            confirm.assert_not_called()
+            self.assertEqual(self.history.load(), [])
+            data["format"] = "FocusTime-history-1"
+            path.write_text(json.dumps(data), encoding="utf8")
+            self.assertEqual(self.history.restore(path), 1)
 
     def test_restore_rejects_nonportable_names_before_writing(self):
         row = {"subject": "Math", "minutes": 25, "completed_on": "2026-12-18"}

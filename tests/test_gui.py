@@ -1,6 +1,7 @@
 """Exercise the Tkinter controls with a clock that can jump forward."""
 
 from collections import Counter
+import json
 import csv
 from datetime import date, datetime, timedelta
 import os
@@ -560,6 +561,17 @@ class TestFocusTimeApp(AppTestCase):
         self.assertFalse(error)
         self.assertEqual((preferences.theme, preferences.daily_goal), ("Light", 60))
 
+    def test_weekly_target_persists_and_tracks_progress(self):
+        self.history.save("one", StudySession("Art", 30, date.today()))
+        self.app.reload_history()
+        for value in ("60", "0"):
+            self.app.weekly_entry.delete(0, "end")
+            self.app.weekly_entry.insert(0, value)
+            self.app.apply_weekly_goal()
+            self.assertEqual(self.app.preferences.weekly_goal, 60)
+        self.assertIn("50% of weekly goal", self.app.progress_stats.tiles["week"][1].cget("text"))
+        self.assertEqual(json.loads(self.settings_file.read_text())["weekly_goal"], 60)
+
     def test_invalid_daily_goal_keeps_the_previous_goal(self):
         self.app.goal_entry.delete(0, "end")
         self.app.goal_entry.insert(0, "-5")
@@ -756,6 +768,16 @@ class TestFocusTimeFeatures(AppTestCase):
         self.send_key("<Return>")
         self.assertEqual(app.cycle.phase, "studying")
 
+    def test_streak_reminder_only_until_first_session_today(self):
+        today = date.today()
+        self.history.save("prior", StudySession("Art", 20, today - timedelta(days=1)))
+        self.app.reload_history()
+        detail = self.app.progress_stats.tiles["streak"][1]
+        self.assertIn("Study today to keep it", detail.cget("text"))
+        self.history.save("now", StudySession("Art", 20, today))
+        self.app.reload_history()
+        self.assertNotIn("Study today", detail.cget("text"))
+
     def test_progress_tiles_show_streak_week_and_total(self):
         today = date.today()
         self.history.save("today", StudySession("Maths", 30, today))
@@ -777,8 +799,72 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.messagebox.showinfo") as info:
             view.report_button.invoke()
         self.assertIn("Art", info.call_args.args[0])
+        self.assertNotIn("Weekly goal", info.call_args.args[1])
         self.assertIn("Week to date: 15 min", info.call_args.args[1])
         self.assertEqual(self.app.analytics.filter.get(), "All Subjects")
+
+    def test_daily_backup_is_opt_in_and_preserves_first_snapshot(self):
+        folder = self.history.folder.parent / "daily-backups"
+        self.history.save("first", StudySession("Art", 15, date.today()))
+        self.app.reload_history()
+        self.assertFalse(folder.exists())
+        self.app.behaviour_switches["daily_backup"].toggle()
+        self.assertTrue(Preferences.load(self.settings_file)[0].daily_backup)
+        path = next(folder.glob("*.json"))
+        original = path.read_bytes()
+        self.history.save("second", StudySession("Art", 30, date.today()))
+        self.history.daily_snapshot(date.today())
+        self.assertEqual(path.read_bytes(), original)
+        tomorrow = date.today() + timedelta(days=1)
+        self.app.check_daily_backup(tomorrow)
+        self.assertEqual(len(list(folder.glob("*.json"))), 2)
+        restored = StudyHistory(folder.parent / "restored")
+        self.assertEqual(restored.restore(path), 1)
+
+    def test_yearly_comparison_handles_leap_day(self):
+        from analytics import yearly_report
+        rows = [StudySession("Art", 20, date(2023, 2, 28)),
+                StudySession("Art", 60, date(2023, 3, 1)),
+                StudySession("Art", 25, date(2024, 2, 29))]
+        report = yearly_report(iter(rows), date(2024, 2, 29))
+        self.assertIn("20 min (change: +5 min)", report)
+        self.assertNotIn("Prior year", yearly_report([], date.min))
+
+    def test_yearly_records_sum_sessions_and_break_ties_by_date(self):
+        from analytics import yearly_report
+        rows = [StudySession("Math", 25, date(2025, 1, 3))]
+        rows.extend([StudySession("Art", 5, date(2025, 1, 2))] * 5)
+        rows.extend([StudySession("Music", 1, date(2025, 1, 4))] * 4)
+        report = yearly_report(rows, date(2025, 1, 4))
+        self.assertIn("Best day: 2025-01-02 | 25 min", report)
+        self.assertIn("Session milestones reached: 10\n", report)
+        self.assertNotIn("milestones", yearly_report(rows[:-1], date(2025, 1, 4)))
+
+    def test_yearly_export_previous_december(self):
+        year = date.today().year - 1
+        self.history.save("one", StudySession("Art", 25, date(year, 12, 31)))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.report_year.set(str(year))
+        path = self.settings_file.parent / "prior.txt"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(path)) as save:
+            view.export_year_button.invoke()
+        self.assertEqual(save.call_args.kwargs["initialfile"], f"FocusTime-{year}.txt")
+        self.assertIn(f"{year}-12 | 25 min | 1 | 1", path.read_text(encoding="utf8"))
+
+    def test_yearly_export_includes_empty_months_and_excludes_outside_dates(self):
+        from analytics import yearly_report
+
+        rows = [StudySession("A", 10, day) for day in
+                (date(2025, 12, 31), date(2026, 1, 2), date(2026, 1, 2), date(2026, 3, 5))]
+        report = yearly_report(iter(rows), date(2026, 3, 4))
+        self.assertIn("Sessions: 2 | Active days: 1", report)
+        self.assertIn("2026-02 | 0 min | 0 | 0", report)
+        path = self.settings_file.parent / "year.txt"
+        self.history.save("one", StudySession("Art", 25, date.today()))
+        with patch("main.filedialog.asksaveasfilename", return_value=str(path)):
+            self.app.history_view.export_year_button.invoke()
+        self.assertIn("Study time: 25 min", path.read_text(encoding="utf8"))
 
     def test_monthly_export_matches_dialog_and_protects_history(self):
         self.history.save("one", StudySession("Fran\u00e7ais", 20, date.today()))
@@ -799,6 +885,116 @@ class TestFocusTimeFeatures(AppTestCase):
             self.app.history_view.monthly_button.invoke()
         self.assertIn("Art: 25 min", info.call_args.args[1])
 
+    def test_calendar_png_uses_selected_month_and_subject(self):
+        from PIL import Image
+
+        self.history.save("one", StudySession("Art", 65, date(2024, 2, 29)))
+        self.history.save("two", StudySession("Math", 10, date(2024, 2, 29)))
+        self.app.reload_history()
+        calendar = self.app.history_view.open_calendar()
+        path = self.settings_file.parent / "calendar.png"
+        try:
+            calendar.subject.set("Subject: Math")
+            calendar.render("2024-02")
+            with patch("study_views.filedialog.asksaveasfilename", return_value=str(path)):
+                calendar.export_png()
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (1120, 920))
+                self.assertEqual(image.getpixel((42 + 3 * 148 + 80, 194 + 4 * 110 + 20)), (234, 229, 255))
+        finally:
+            calendar.destroy()
+
+    def test_calendar_shortcuts_skip_gaps_and_preserve_subject(self):
+        from study_views import StudyCalendar
+
+        calendar = StudyCalendar(self.root, [StudySession("Art", 20, date(2025, 10, 1))], date(2026, 1, 1))
+        try:
+            calendar.subject.set("Subject: Art")
+            for key in ("<Prior>", "<Next>", "<Home>"):
+                self.assertTrue(calendar.bind(key))
+            for step, month in [(1, "2025-10"), (1, "2025-10"), (-1, "2026-01"),
+                                (-1, "2026-01"), (1, "2025-10"), (0, "2026-01")]:
+                self.assertEqual(calendar.shift_month(step), "break")
+                self.assertEqual(calendar.month.get(), month)
+                self.assertEqual(calendar.subject.get(), "Subject: Art")
+        finally:
+            calendar.destroy()
+
+    def test_calendar_comparison_respects_subject_and_current_month_cutoff(self):
+        from study_views import StudyCalendar
+
+        rows = [StudySession("Art", 10, date(2025, 12, 3)),
+                StudySession("Art", 60, date(2025, 12, 4)),
+                StudySession("Math", 30, date(2025, 12, 2)),
+                StudySession("Art", 20, date(2026, 1, 1))]
+        calendar = StudyCalendar(self.root, rows, date(2026, 1, 3))
+        try:
+            self.assertIn("20 min less", calendar.comparison.cget("text"))
+            calendar.subject.set("Subject: Art")
+            calendar.render("2026-01")
+            self.assertIn("10 min more", calendar.comparison.cget("text"))
+        finally:
+            calendar.destroy()
+
+    def test_calendar_subject_is_exact_and_independent_of_history(self):
+        for key, name in enumerate(("Art", "Art history", "All subjects")):
+            self.history.save(str(key), StudySession(name, 10, date.today()))
+        self.app.reload_history()
+        view = self.app.history_view
+        calendar = view.open_calendar()
+        try:
+            for choice, minutes in [("Subject: Art", 10), ("Subject: All subjects", 10), ("All subjects", 30)]:
+                calendar.subject.set(choice)
+                calendar.render(calendar.month.get())
+                self.assertIn(f"{minutes} min", calendar.summary.cget("text"))
+                self.assertEqual(view.query, "")
+        finally:
+            calendar.destroy()
+
+    def test_study_calendar_sums_sessions_and_places_leap_day(self):
+        for key in ("one", "two"):
+            self.history.save(key, StudySession("Art", 20, date(2024, 2, 29)))
+        self.app.reload_history()
+        calendar = self.app.history_view.open_calendar()
+        try:
+            calendar.render("2024-02")
+            self.assertEqual(len(calendar.cells), 29)
+            self.assertEqual(calendar.cells[29].cget("text"), "29\n40")
+            self.assertEqual(int(calendar.cells[29].grid_info()["column"]), 3)
+            self.assertIn("40 min", calendar.summary.cget("text"))
+        finally:
+            calendar.destroy()
+
+    def test_csv_diagnostics_report_line_and_field_without_private_data(self):
+        path = self.settings_file.parent / "invalid.csv"
+        for row, hint in [("bad,Private,3", "YYYY-MM-DD"), ("2001-01-01,Private,0", "minutes"),
+                          ("2001-01-01,,5", "subject"), ("Private", "columns")]:
+            path.write_text("Date,Subject,Minutes\n2001-01-01,Art,5\n" + row, encoding="utf8")
+            with patch("main.filedialog.askopenfilename", return_value=str(path)), \
+                    patch.object(self.app.history_view, "set_message") as message:
+                self.app.restore_history()
+            diagnostic = message.call_args.args[0]
+            self.assertIn("CSV row 3", diagnostic)
+            self.assertIn(hint, diagnostic)
+            self.assertNotIn("Private", diagnostic)
+            self.assertFalse(self.history.load())
+
+    def test_csv_import_validates_before_writing_and_matches_repeated_rows(self):
+        path = self.settings_file.parent / "data.csv"
+        row = f'{date.today()},"Art, design",15\n'
+        valid = "Date,Subject,Minutes\n" + row * 2
+        path.write_text(valid + "bad,row,0", encoding="utf-8-sig")
+        with patch("main.filedialog.askopenfilename", return_value=str(path)), \
+                patch("main.messagebox.askyesno", return_value=True) as confirm:
+            self.app.restore_history()
+            confirm.assert_not_called()
+            self.assertFalse(self.history.load())
+            path.write_text(valid, encoding="utf-8-sig")
+            self.app.restore_history()
+            self.app.restore_history()
+            self.assertIn("Already saved: 2", confirm.call_args.args[1])
+            self.assertEqual([s.subject for s in self.history.load()], ["Art, design"] * 2)
+
     def test_restore_preview_can_cancel_before_writing(self):
         path = self.settings_file.parent / "backup.json"
         for key in ("one", "two"):
@@ -809,6 +1005,8 @@ class TestFocusTimeFeatures(AppTestCase):
                 patch("main.messagebox.askyesno", return_value=False) as confirm:
             self.app.restore_history()
         self.assertIn("New sessions: 1", confirm.call_args.args[1])
+        self.assertIn("New study time: 10 min", confirm.call_args.args[1])
+        self.assertIn(f"Dates: {date.today()} to {date.today()}", confirm.call_args.args[1])
         self.assertIn("Already saved: 1", confirm.call_args.args[1])
         self.assertFalse(self.history.record_path("two").exists())
 
@@ -840,6 +1038,20 @@ class TestFocusTimeFeatures(AppTestCase):
                 self.app.export_history()
                 self.assertEqual(target.read_bytes(), original)
 
+    def test_conflicting_undo_keeps_earlier_removal_reachable(self):
+        for name in ("One", "Two"):
+            self.history.save(name, StudySession(name, 10, date.today()))
+        self.app.reload_history()
+        with patch("main.messagebox.askyesno", return_value=True):
+            for name in ("One", "Two"):
+                self.app.remove_session(next(s for s in self.app.sessions if s.subject == name))
+        self.history.save("Two", StudySession("Replacement", 30, date.today()))
+        self.app.undo_remove()
+        self.assertEqual([s.subject for s in self.app.sessions], ["Replacement"])
+        self.app.undo_remove()
+        self.assertEqual({s.subject for s in self.app.sessions}, {"One", "Replacement"})
+        self.assertEqual(self.app.removals[-1].subject, "Two")
+
     def test_undo_multiple_removals_in_reverse_order(self):
         for key in ("first", "second"):
             self.history.save(key, StudySession(key, 15, date.today()))
@@ -847,7 +1059,10 @@ class TestFocusTimeFeatures(AppTestCase):
         with patch("main.messagebox.askyesno", return_value=True):
             for key in ("first", "second"):
                 self.app.remove_session(next(s for s in self.app.sessions if s.session_id == key))
+        button = self.app.history_view.undo_button
+        self.assertEqual(button.cget("text"), "Undo removal (2)")
         self.app.undo_remove()
+        self.assertEqual(button.cget("text"), "Undo removal (1)")
         self.assertEqual([s.session_id for s in self.app.sessions], ["second"])
         self.app.undo_remove()
         self.assertEqual({s.session_id for s in self.app.sessions}, {"first", "second"})
@@ -880,6 +1095,51 @@ class TestFocusTimeFeatures(AppTestCase):
             self.app.remove_session(old)
         self.assertEqual(self.history.load(), [updated])
         self.assertEqual(self.app.sessions, [updated])
+
+    def test_filtered_csv_includes_every_matching_page(self):
+        for key in range(3):
+            self.history.save(str(key), StudySession("Art", 10, date.today()))
+        self.history.save("extra", StudySession("Music", 10, date.today()))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.PAGE_SIZE = 1
+        view.search.insert(0, "Art")
+        target = self.settings_file.parent / "matches.csv"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(target)):
+            view.export_matches.invoke()
+        with target.open(encoding="utf-8-sig") as stream:
+            self.assertEqual([row["Subject"] for row in csv.DictReader(stream)], ["Art"] * 3)
+
+    def test_edit_session_validates_and_preserves_identity(self):
+        self.history.save("one", StudySession("Art", 10, date.today()))
+        self.app.reload_history()
+        old = self.app.sessions[0]
+        for fields in [(" ", "10", "2024-01-01"), ("Art", "0", "2024-01-01"),
+                       ("Art", "30", "2024-02-30"), ("Art", "20", "9999-01-01")]:
+            with self.assertRaises(ValueError):
+                self.app.correct_session(old, *fields)
+        self.assertEqual(self.history.load(), [old])
+        self.app.correct_session(old, "Music", "25", "2024-02-29")
+        self.assertEqual(self.app.sessions, [StudySession("Music", 25, date(2024, 2, 29))])
+        self.assertEqual(self.app.sessions[0].session_id, "one")
+        with self.assertRaises(ValueError):
+            self.app.correct_session(old, "Old", "10", "2024-01-01")
+
+    def test_history_dates_combine_with_search_and_reject_reversed_range(self):
+        for key, day in enumerate((28, 29)):
+            self.history.save(str(key), StudySession("Art", 20, date(2024, 2, day)))
+        self.history.save("other", StudySession("Music", 10, date(2024, 2, 29)))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.search.insert(0, "art")
+        view.bounds[0].insert(0, "2024-02-29")
+        self.assertTrue(view.apply_dates())
+        self.assertEqual(len(view.entries), 1)
+        view.bounds[1].insert(0, "2024-02-28")
+        self.assertFalse(view.apply_dates())
+        self.assertEqual(len(view.entries), 1)
+        view.clear_dates()
+        self.assertEqual(len(view.entries), 2)
 
     def test_history_search_remove_and_export(self):
         today = date.today()

@@ -8,6 +8,16 @@ from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_month_comparison_handles_new_year_and_short_months(self):
+        rows = [StudySession("A", 25, date(2025, 12, 1)),
+                StudySession("A", 90, date(2025, 12, 3)),
+                StudySession("B", 10, date(2026, 1, 2))]
+        text = monthly_report(iter(rows), date(2026, 1, 2))
+        self.assertIn("2025-12-01 to 2025-12-02: 25 min", text)
+        self.assertIn("Change: 15 min less", text)
+        self.assertIn("2024-02-29: 0 min", monthly_report([], date(2024, 3, 31)))
+        self.assertNotIn("Change:", monthly_report([], date.min))
+
     def test_month_report_leap_day_and_ties(self):
         today = date(2024, 2, 29)
         rows = [StudySession("Art", 20, today), StudySession("Art", 10, today),
@@ -20,6 +30,39 @@ class TestStudyTotals(unittest.TestCase):
         self.assertIn("Best day: 2024-02-01", text)
         self.assertLess(text.index("Art"), text.index("Biology"))
         self.assertNotIn("Best day", monthly_report([], today))
+
+    def test_top_weekday_combines_dates_and_shows_tied_totals_in_week_order(self):
+        rows = [StudySession("Art", minutes, date(2026, 12, day))
+                for day, minutes in [(7, 15), (14, 20), (8, 35), (16, 60)]]
+        report = monthly_report(rows, date(2026, 12, 15))
+        self.assertIn("Top weekday by total time: Monday, Tuesday (35 min)", report)
+        self.assertNotIn("Top weekday", monthly_report([], date.today()))
+
+    def test_year_to_date_uses_distinct_dates_and_excludes_future_rows(self):
+        rows = [StudySession("A", 10, day) for day in (
+            date(2025, 12, 31), date(2026, 1, 1), date(2026, 1, 1),
+            date(2026, 3, 3), date(2026, 3, 4))]
+        report = monthly_report(iter(rows), date(2026, 3, 3))
+        self.assertIn("Year to date (2026): 30 min", report)
+        self.assertIn("Study days this year: 2", report)
+
+    def test_consistency_counts_distinct_elapsed_days_only(self):
+        rows = [StudySession("Art", 10, date(2026, 3, day)) for day in (1, 1, 3, 5)]
+        self.assertIn("Study consistency: 50.0%", monthly_report(rows, date(2026, 3, 4)))
+        self.assertIn("Study consistency: 0.0%", monthly_report([], date.min))
+
+    def test_monthly_target_scales_to_leap_february_and_rounds_up(self):
+        day = date(2024, 2, 29)
+        self.assertIn("Monthly goal: 34 min (34 min left)", monthly_report([], day, 8))
+        self.assertIn("34 min (reached)", monthly_report([StudySession("Art", 35, day)], day, 8))
+
+    def test_weekly_goal_pace_rounds_up_and_includes_today(self):
+        monday = date(2026, 12, 14)
+        self.assertIn("2 min/day", weekly_report([], monday, goal=8))
+        sunday = date(2026, 12, 20)
+        rows = [StudySession("Art", 10, monday)]
+        self.assertIn("5 min/day", weekly_report(rows, sunday, goal=15))
+        self.assertIn("Weekly goal reached", weekly_report(rows, sunday, goal=9))
 
     def test_weekly_report_counts_active_days_and_excludes_other_weeks(self):
         sessions = [StudySession("Maths", 10, date(2026, 12, 14)),

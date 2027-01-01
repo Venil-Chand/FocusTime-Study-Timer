@@ -830,6 +830,16 @@ class TestFocusTimeFeatures(AppTestCase):
         self.assertIn("20 min (change: +5 min)", report)
         self.assertNotIn("Prior year", yearly_report([], date.min))
 
+    def test_yearly_records_sum_sessions_and_break_ties_by_date(self):
+        from analytics import yearly_report
+        rows = [StudySession("Math", 25, date(2025, 1, 3))]
+        rows.extend([StudySession("Art", 5, date(2025, 1, 2))] * 5)
+        rows.extend([StudySession("Music", 1, date(2025, 1, 4))] * 4)
+        report = yearly_report(rows, date(2025, 1, 4))
+        self.assertIn("Best day: 2025-01-02 | 25 min", report)
+        self.assertIn("Session milestones reached: 10\n", report)
+        self.assertNotIn("milestones", yearly_report(rows[:-1], date(2025, 1, 4)))
+
     def test_yearly_export_previous_december(self):
         year = date.today().year - 1
         self.history.save("one", StudySession("Art", 25, date(year, 12, 31)))

@@ -123,7 +123,7 @@ def yearly_report(sessions, today):
         if day.year == today.year and day <= today:
             minutes[day.month] += session.minutes
             sessions_per_month[day.month] += 1
-            days[day] += 1
+            days[day] += session.minutes
     active = Counter(day.month for day in days)
     lines = [f"FocusTime | {today.year:04d}-01-01 to {today.isoformat()}",
              f"Study time: {format_minutes(sum(minutes.values()))}",
@@ -133,6 +133,13 @@ def yearly_report(sessions, today):
         delta = sum(minutes.values()) - previous
         lines.insert(3, f"Prior year through same month/day: {format_minutes(previous)} "
                         f"(change: {delta:+d} min)")
+    if days:
+        best = min(days, key=lambda day: (-days[day], day))
+        lines.insert(3, f"Best day: {best.isoformat()} | {format_minutes(days[best])}")
+        total = sum(sessions_per_month.values())
+        reached = [str(n) for n in (10, 50, 100, 250, 500, 1000) if total >= n]
+        if reached:
+            lines.insert(4, "Session milestones reached: " + ", ".join(reached))
     for month in range(1, today.month + 1):
         lines.append(f"{today.year:04d}-{month:02d} | {format_minutes(minutes[month])} | "
                      f"{sessions_per_month[month]} | {active[month]}")

@@ -821,6 +821,15 @@ class TestFocusTimeFeatures(AppTestCase):
         restored = StudyHistory(folder.parent / "restored")
         self.assertEqual(restored.restore(path), 1)
 
+    def test_yearly_comparison_handles_leap_day(self):
+        from analytics import yearly_report
+        rows = [StudySession("Art", 20, date(2023, 2, 28)),
+                StudySession("Art", 60, date(2023, 3, 1)),
+                StudySession("Art", 25, date(2024, 2, 29))]
+        report = yearly_report(iter(rows), date(2024, 2, 29))
+        self.assertIn("20 min (change: +5 min)", report)
+        self.assertNotIn("Prior year", yearly_report([], date.min))
+
     def test_yearly_export_previous_december(self):
         year = date.today().year - 1
         self.history.save("one", StudySession("Art", 25, date(year, 12, 31)))

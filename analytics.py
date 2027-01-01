@@ -113,10 +113,13 @@ def week_totals(sessions, today):
 def yearly_report(sessions, today):
     """Summarize the current calendar year through today, including inactive months."""
     minutes = Counter()
+    previous = 0
     sessions_per_month = Counter()
     days = Counter()
     for session in sessions:
         day = session.completed_on
+        if day.year == today.year - 1 and (day.month, day.day) <= (today.month, today.day):
+            previous += session.minutes
         if day.year == today.year and day <= today:
             minutes[day.month] += session.minutes
             sessions_per_month[day.month] += 1
@@ -126,6 +129,10 @@ def yearly_report(sessions, today):
              f"Study time: {format_minutes(sum(minutes.values()))}",
              f"Sessions: {sum(sessions_per_month.values())} | Active days: {len(days)}",
              "", "Month | Study time | Sessions | Active days"]
+    if today.year > 1:
+        delta = sum(minutes.values()) - previous
+        lines.insert(3, f"Prior year through same month/day: {format_minutes(previous)} "
+                        f"(change: {delta:+d} min)")
     for month in range(1, today.month + 1):
         lines.append(f"{today.year:04d}-{month:02d} | {format_minutes(minutes[month])} | "
                      f"{sessions_per_month[month]} | {active[month]}")

@@ -821,6 +821,18 @@ class TestFocusTimeFeatures(AppTestCase):
         restored = StudyHistory(folder.parent / "restored")
         self.assertEqual(restored.restore(path), 1)
 
+    def test_yearly_export_previous_december(self):
+        year = date.today().year - 1
+        self.history.save("one", StudySession("Art", 25, date(year, 12, 31)))
+        self.app.reload_history()
+        view = self.app.history_view
+        view.report_year.set(str(year))
+        path = self.settings_file.parent / "prior.txt"
+        with patch("main.filedialog.asksaveasfilename", return_value=str(path)) as save:
+            view.export_year_button.invoke()
+        self.assertEqual(save.call_args.kwargs["initialfile"], f"FocusTime-{year}.txt")
+        self.assertIn(f"{year}-12 | 25 min | 1 | 1", path.read_text(encoding="utf8"))
+
     def test_yearly_export_includes_empty_months_and_excludes_outside_dates(self):
         from analytics import yearly_report
 

@@ -893,7 +893,7 @@ class FocusTimeApp:
         else:
             self.removals.append(session)
             self.history_view.undo_button.configure(text=f"Undo removal ({len(self.removals)})")
-            self.history_view.undo_button.grid(row=7, column=0, sticky="w", padx=18, pady=(0, 12))
+            self.history_view.undo_button.grid(row=8, column=0, sticky="w", padx=18, pady=(0, 12))
             message = f"Removed {session.subject} from {when}."
         self.reload_history()
         self.history_view.set_message(message)
@@ -934,10 +934,11 @@ class FocusTimeApp:
         self._export_report("monthly", "%Y-%m", self._monthly_report)
 
     def export_yearly_report(self):
-        self._export_report("yearly", "%Y", yearly_report)
+        year = int(self.history_view.report_year.get())
+        self._export_report("yearly", "%Y", yearly_report, min(date.today(), date(year, 12, 31)))
 
-    def _export_report(self, period, pattern, report):
-        today = date.today()
+    def _export_report(self, period, pattern, report, today=None):
+        today = today or date.today()
         name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".txt",
                                            initialfile=f"FocusTime-{today.strftime(pattern)}.txt",
                                            filetypes=[("Text report", "*.txt")])

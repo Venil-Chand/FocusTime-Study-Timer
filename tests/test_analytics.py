@@ -4,10 +4,43 @@ from datetime import date
 import unittest
 
 from analytics import monthly_report, weekly_report, ranked_subjects, period_report, study_streak, study_totals, week_totals
+from analytics import yearly_report
 from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_annual_subjects_use_selected_period_and_rank_ties(self):
+        day = date(2026, 3, 1)
+        rows = [StudySession("Math", 20, day), StudySession("Art", 10, day),
+                StudySession("Art", 10, day), StudySession("Other", 40, date(2025, 3, 1)),
+                StudySession("Other", 40, date(2026, 3, 2))]
+        report = yearly_report(iter(rows), day)
+        self.assertTrue(report.endswith("Art: 20 min\nMath: 20 min"))
+        self.assertNotIn("Other", report)
+
+    def test_monthly_percentage_uses_rounded_full_month_target(self):
+        day = date(2024, 2, 1)
+        for minutes, expected in [(17, "50.0%"), (34, "100.0%"), (51, "150.0%")]:
+            report = monthly_report([StudySession("Art", minutes, day)], day, 8)
+            self.assertIn("Monthly goal achieved: " + expected, report)
+        self.assertNotIn("goal achieved", monthly_report([], day, 0))
+
+    def test_annual_rollover_resets_streak_and_limits_previous_year(self):
+        rows = [StudySession("Art", 10, date(2025, 1, 1)),
+                StudySession("Art", 20, date(2025, 12, 31)),
+                StudySession("Art", 30, date(2026, 1, 1))]
+        report = yearly_report(iter(rows), date(2026, 1, 1))
+        self.assertIn("Longest streak: 1 day", report)
+        self.assertIn("10 min (change: +20 min)", report)
+        self.assertIn("2026-01 | 30 min | 1 | 1", report)
+
+    def test_previous_leap_day_enters_comparison_only_in_march(self):
+        rows = [StudySession("Math", 15, date(2024, 2, 29))]
+        feb = yearly_report(rows, date(2025, 2, 28))
+        march = yearly_report(rows, date(2025, 3, 1))
+        self.assertIn("0 min (change: +0 min)", feb)
+        self.assertIn("15 min (change: -15 min)", march)
+
     def test_month_comparison_handles_new_year_and_short_months(self):
         rows = [StudySession("A", 25, date(2025, 12, 1)),
                 StudySession("A", 90, date(2025, 12, 3)),

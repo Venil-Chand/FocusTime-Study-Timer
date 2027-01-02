@@ -119,6 +119,7 @@ def yearly_report(sessions, today):
     """Summarize the current calendar year through today, including inactive months."""
     minutes = Counter()
     previous = 0
+    subjects = Counter()
     sessions_per_month = Counter()
     days = Counter()
     for session in sessions:
@@ -127,6 +128,7 @@ def yearly_report(sessions, today):
             previous += session.minutes
         if day.year == today.year and day <= today:
             minutes[day.month] += session.minutes
+            subjects[session.subject] += session.minutes
             sessions_per_month[day.month] += 1
             days[day] += session.minutes
     active = Counter(day.month for day in days)
@@ -150,6 +152,10 @@ def yearly_report(sessions, today):
     for month in range(1, today.month + 1):
         lines.append(f"{today.year:04d}-{month:02d} | {format_minutes(minutes[month])} | "
                      f"{sessions_per_month[month]} | {active[month]}")
+    if subjects:
+        lines.extend(["", "Annual study time by subject"])
+        for subject, total in ranked_subjects(subjects):
+            lines.append(f"{subject}: {format_minutes(total)}")
     return "\n".join(lines)
 
 

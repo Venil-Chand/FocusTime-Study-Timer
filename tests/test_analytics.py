@@ -4,10 +4,20 @@ from datetime import date
 import unittest
 
 from analytics import monthly_report, weekly_report, ranked_subjects, period_report, study_streak, study_totals, week_totals
+from analytics import yearly_report
 from history import StudySession
 
 
 class TestStudyTotals(unittest.TestCase):
+    def test_annual_subjects_use_selected_period_and_rank_ties(self):
+        day = date(2026, 3, 1)
+        rows = [StudySession("Math", 20, day), StudySession("Art", 10, day),
+                StudySession("Art", 10, day), StudySession("Other", 40, date(2025, 3, 1)),
+                StudySession("Other", 40, date(2026, 3, 2))]
+        report = yearly_report(iter(rows), day)
+        self.assertTrue(report.endswith("Art: 20 min\nMath: 20 min"))
+        self.assertNotIn("Other", report)
+
     def test_month_comparison_handles_new_year_and_short_months(self):
         rows = [StudySession("A", 25, date(2025, 12, 1)),
                 StudySession("A", 90, date(2025, 12, 3)),

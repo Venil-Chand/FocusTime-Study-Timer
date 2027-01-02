@@ -18,6 +18,13 @@ class TestStudyTotals(unittest.TestCase):
         self.assertTrue(report.endswith("Art: 20 min\nMath: 20 min"))
         self.assertNotIn("Other", report)
 
+    def test_monthly_percentage_uses_rounded_full_month_target(self):
+        day = date(2024, 2, 1)
+        for minutes, expected in [(17, "50.0%"), (34, "100.0%"), (51, "150.0%")]:
+            report = monthly_report([StudySession("Art", minutes, day)], day, 8)
+            self.assertIn("Monthly goal achieved: " + expected, report)
+        self.assertNotIn("goal achieved", monthly_report([], day, 0))
+
     def test_month_comparison_handles_new_year_and_short_months(self):
         rows = [StudySession("A", 25, date(2025, 12, 1)),
                 StudySession("A", 90, date(2025, 12, 3)),

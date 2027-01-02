@@ -189,6 +189,8 @@ def monthly_report(sessions, today, weekly_goal=None):
         left = target - sum(days.values())
         progress = f"{format_minutes(left)} left" if left > 0 else "reached"
         lines.append(f"Monthly goal: {format_minutes(target)} ({progress})")
+        if target > 0:
+            lines.append(f"Monthly goal achieved: {sum(days.values()) / target:.1%}")
     if previous_end:
         delta = sum(days.values()) - previous
         change = "No change" if delta == 0 else f"{format_minutes(abs(delta))} {'more' if delta > 0 else 'less'}"
